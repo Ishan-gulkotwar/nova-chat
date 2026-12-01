@@ -26,11 +26,13 @@ describe('Settings page', () => {
   beforeEach(() => {
     backend = new FakeBackend()
     backend.install()
+    backend.signInAs('admin@example.com')
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+    localStorage.clear()
   })
 
   it('shows built-in Ollama, which can be tested but not deleted', async () => {

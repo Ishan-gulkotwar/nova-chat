@@ -4,7 +4,7 @@ A self-hosted AI chat app: a ChatGPT-style interface for local models through
 [Ollama](https://ollama.com) and cloud models through OpenAI-compatible APIs (Groq, OpenAI,
 OpenRouter, ...) and Anthropic's Claude API.
 
-> **Status:** early development (Phase 4 of 9: multiple model providers).
+> **Status:** early development (Phase 5 of 9: accounts and authentication).
 
 ## Features (so far)
 
@@ -20,13 +20,17 @@ OpenRouter, ...) and Anthropic's Claude API.
   and Anthropic Claude, all in one model picker; **switch models mid-conversation**
 - **Settings page** to add, test, enable/disable and remove providers; API keys are **encrypted at
   rest** (Fernet, key derived from `SECRET_KEY`) and never sent back to the browser
+- **Accounts**: sign-up/login with Argon2id-hashed passwords and JWT access tokens; every chat is
+  private to its owner (other users get a 404, not a 403)
+- **Admin role**: the first account becomes admin; admins manage providers and users
+  (promote, deactivate), regular users just chat
 
 ## Tech stack
 
 | Layer    | Tech                                                                 |
 | -------- | -------------------------------------------------------------------- |
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS v4, TanStack Query, React Router, react-markdown |
-| Backend  | Python 3.11+, FastAPI, SQLModel (async SQLAlchemy), SQLite, httpx, SSE, cryptography (Fernet) |
+| Backend  | Python 3.11+, FastAPI, SQLModel (async SQLAlchemy), SQLite, httpx, SSE, cryptography (Fernet), Argon2 (pwdlib), PyJWT |
 | Testing  | pytest (backend), Vitest + Testing Library (frontend)                |
 | Planned  | Alembic, PostgreSQL + pgvector, Docker, GitHub Actions CI            |
 
@@ -69,8 +73,9 @@ Set `SECRET_KEY` in `backend/.env` to a random value (it encrypts saved API keys
 python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-Then add cloud providers (e.g. a free [Groq](https://console.groq.com/keys) key) under
-**Settings** in the app.
+Open the app and **create an account: the first one becomes the admin**. Then add cloud
+providers (e.g. a free [Groq](https://console.groq.com/keys) key) under **Settings**.
+Set `ALLOW_REGISTRATION=false` in `backend/.env` to stop new sign-ups.
 
 ### 2. Frontend (second terminal)
 
@@ -95,7 +100,7 @@ cd frontend; npm test
 - [x] Phase 2: Streaming chat with Ollama (SSE), Markdown rendering, model selector
 - [x] Phase 3: Persistent chat history
 - [x] Phase 4: Multiple providers (Ollama, OpenAI-compatible, Anthropic), encrypted API keys
-- [ ] Phase 5: Authentication (JWT), per-user chats, admin role
+- [x] Phase 5: Authentication (JWT), per-user chats, admin role
 - [ ] Phase 6: RAG: chat with your documents
 - [ ] Phase 7: Tool calling (calculator, time, web reader, web search)
 - [ ] Phase 8: Docker Compose, migrations, linting, GitHub Actions CI

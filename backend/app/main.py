@@ -10,7 +10,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api import conversations, health, providers
+from app.api import auth, conversations, health, providers, users
+from app.auth import TokenService
 from app.config import Settings, get_settings
 from app.db import create_engine, create_sessionmaker, init_db
 from app.security import Encryptor
@@ -43,6 +44,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.sessionmaker = create_sessionmaker(engine)
     app.state.encryptor = Encryptor(settings.secret_key.get_secret_value())
+    app.state.token_service = TokenService(
+        settings.secret_key.get_secret_value(), settings.access_token_expire_minutes
+    )
 
     app.add_middleware(
         CORSMiddleware,
@@ -54,6 +58,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # Every route lives under /api so the frontend can proxy a single prefix.
     app.include_router(health.router, prefix="/api")
+    app.include_router(auth.router, prefix="/api")
+    app.include_router(users.router, prefix="/api")
     app.include_router(providers.router, prefix="/api")
     app.include_router(conversations.router, prefix="/api")
 

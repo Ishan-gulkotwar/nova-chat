@@ -7,7 +7,7 @@
     DELETE /api/providers/{id}
     POST   /api/providers/{id}/test      try listing its models with the saved settings
 
-Phase 5 restricts the /providers routes to admins.
+/models is for any logged-in user; everything under /providers is admin-only.
 """
 
 from typing import Annotated
@@ -15,6 +15,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlmodel import col, select
 
+from app.auth import AdminUser, CurrentUser
 from app.config import Settings
 from app.db import SessionDep
 from app.models import ProviderConfig, ProviderKind, utcnow
@@ -101,7 +102,7 @@ async def get_config_or_404(session: SessionDep, provider_id: str) -> ProviderCo
 
 
 @router.get("/models", response_model=ModelsResponse)
-async def list_models(registry: RegistryDep) -> ModelsResponse:
+async def list_models(registry: RegistryDep, _user: CurrentUser) -> ModelsResponse:
     models, errors = await registry.list_models()
     return ModelsResponse(
         models=models,
@@ -113,14 +114,16 @@ async def list_models(registry: RegistryDep) -> ModelsResponse:
 
 
 @router.get("/providers", response_model=list[ProviderRead])
-async def list_providers(session: SessionDep, request: Request) -> list[ProviderRead]:
+async def list_providers(session: SessionDep, request: Request, _admin: AdminUser) -> list[ProviderRead]:
     settings: Settings = request.app.state.settings
     rows = await session.exec(select(ProviderConfig).order_by(col(ProviderConfig.created_at)))
     return [ollama_read(settings), *(to_read(c) for c in rows.all())]
 
 
 @router.post("/providers", response_model=ProviderRead, status_code=status.HTTP_201_CREATED)
-async def create_provider(body: ProviderCreate, session: SessionDep, encryptor: EncryptorDep) -> ProviderRead:
+async def create_provider(
+    body: ProviderCreate, session: SessionDep, encryptor: EncryptorDep, _admin: AdminUser
+) -> ProviderRead:
     if body.kind == ProviderKind.OLLAMA:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ollama is built in and can't be added again.")
     if body.kind == ProviderKind.ANTHROPIC and not body.api_key:
@@ -134,7 +137,11 @@ async def create_provider(body: ProviderCreate, session: SessionDep, encryptor: 
 
 @router.patch("/providers/{provider_id}", response_model=ProviderRead)
 async def update_provider(
-    provider_id: str, body: ProviderUpdate, session: SessionDep, encryptor: EncryptorDep
+    provider_id: str,
+    body: ProviderUpdate,
+    session: SessionDep,
+    encryptor: EncryptorDep,
+    _admin: AdminUser,
 ) -> ProviderRead:
     config = await get_config_or_404(session, provider_id)
     changes = body.model_dump(exclude_unset=True)
@@ -153,7 +160,7 @@ async def update_provider(
 
 
 @router.delete("/providers/{provider_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_provider(provider_id: str, session: SessionDep) -> Response:
+async def delete_provider(provider_id: str, session: SessionDep, _admin: AdminUser) -> Response:
     config = await get_config_or_404(session, provider_id)
     await session.delete(config)
     await session.commit()
@@ -162,7 +169,11 @@ async def delete_provider(provider_id: str, session: SessionDep) -> Response:
 
 @router.post("/providers/{provider_id}/test", response_model=ProviderTestResult)
 async def test_provider(
-    provider_id: str, session: SessionDep, encryptor: EncryptorDep, request: Request
+    provider_id: str,
+    session: SessionDep,
+    encryptor: EncryptorDep,
+    request: Request,
+    _admin: AdminUser,
 ) -> ProviderTestResult:
     """Check the saved URL and key by listing models (works even if the provider is disabled)."""
     settings: Settings = request.app.state.settings

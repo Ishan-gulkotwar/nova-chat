@@ -24,6 +24,23 @@ class MessageStatus(StrEnum):
     ERROR = "error"  # provider failed; content may be partial
 
 
+class UserRole(StrEnum):
+    ADMIN = "admin"  # manages providers and users
+    USER = "user"  # chats
+
+
+class User(SQLModel, table=True):
+    id: str = Field(default_factory=lambda: uuid4().hex, primary_key=True, max_length=32)
+    # Stored lowercase, so "Ana@X.com" and "ana@x.com" are the same account.
+    email: str = Field(max_length=254, unique=True, index=True)
+    name: str = Field(default="", max_length=100)
+    # Argon2id hash (includes its own random salt). The password itself is never stored.
+    password_hash: str
+    role: UserRole = UserRole.USER
+    is_active: bool = True  # deactivated users can't log in, and their tokens stop working
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class ProviderKind(StrEnum):
     OLLAMA = "ollama"  # built in, configured from settings (not stored in the table)
     OPENAI = "openai"  # any OpenAI-compatible API: OpenAI, Groq, OpenRouter...
@@ -50,6 +67,8 @@ class ProviderConfig(SQLModel, table=True):
 
 class Conversation(SQLModel, table=True):
     id: str = Field(default_factory=lambda: uuid4().hex, primary_key=True, max_length=32)
+    # Every chat belongs to exactly one user; all queries filter on this.
+    user_id: str = Field(foreign_key="user.id", index=True, ondelete="CASCADE", max_length=32)
     title: str = Field(default=DEFAULT_TITLE, max_length=200)
     model: str | None = Field(default=None, max_length=200)  # last model used
     provider: str | None = Field(default=None, max_length=32)  # ...and its provider id

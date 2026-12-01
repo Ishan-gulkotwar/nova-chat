@@ -5,7 +5,7 @@
  */
 import { vi } from 'vitest'
 
-import type { ConversationDetail, ModelsResponse, Provider, StoredMessage } from '../lib/api.ts'
+import type { ConversationDetail, ModelsResponse, Provider, StoredMessage, User } from '../lib/api.ts'
 
 const encoder = new TextEncoder()
 const token = (content: string) => `event: token\ndata: ${JSON.stringify({ content })}\n\n`
@@ -18,7 +18,36 @@ export interface StreamPlan {
   error?: string
 }
 
+interface FakeAccount extends User {
+  password: string
+  token: string
+}
+
+const TOKEN_STORAGE_KEY = 'nova-chat.token'
+
 export class FakeBackend {
+  accounts: FakeAccount[] = [
+    {
+      id: 'u-admin',
+      email: 'admin@example.com',
+      name: 'Ada',
+      role: 'admin',
+      is_active: true,
+      created_at: '2026-01-01T00:00:00Z',
+      password: 'correct horse battery',
+      token: 'admin-token',
+    },
+    {
+      id: 'u-user',
+      email: 'user@example.com',
+      name: '',
+      role: 'user',
+      is_active: true,
+      created_at: '2026-01-02T00:00:00Z',
+      password: 'correct horse battery',
+      token: 'user-token',
+    },
+  ]
   conversations = new Map<string, ConversationDetail>()
   modelsResponse: ModelsResponse = {
     models: [
@@ -60,6 +89,24 @@ export class FakeBackend {
     return id
   }
 
+  /** Start the test already logged in, like a returning user with a saved token. */
+  signInAs(email: 'admin@example.com' | 'user@example.com') {
+    localStorage.setItem(TOKEN_STORAGE_KEY, this.accounts.find((a) => a.email === email)!.token)
+  }
+
+  private publicUser({ password: _p, token: _t, ...user }: FakeAccount): User {
+    return user
+  }
+
+  private session(token: string) {
+    return Response.json({
+      access_token: token,
+      token_type: 'bearer',
+      expires_in: 3600,
+      user: this.publicUser(this.accounts.find((a) => a.token === token)!),
+    })
+  }
+
   install() {
     const fetchMock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) =>
       Promise.resolve(this.handle(input.toString(), init)),
@@ -96,7 +143,47 @@ export class FakeBackend {
     const body = init.body ? (JSON.parse(String(init.body)) as Record<string, string>) : undefined
     this.requests.push({ method, path: pathname, body })
 
-    if (pathname === '/api/health') return Response.json({ status: 'ok', version: '0.3.0' })
+    if (pathname === '/api/health') return Response.json({ status: 'ok', version: '0.5.0' })
+
+    // ---- Auth (public) ----
+    if (pathname === '/api/auth/login') {
+      const account = this.accounts.find((a) => a.email === body?.email?.toLowerCase())
+      if (!account || account.password !== body?.password) {
+        return Response.json({ detail: 'Incorrect email or password.' }, { status: 401 })
+      }
+      return this.session(account.token)
+    }
+    if (pathname === '/api/auth/register') {
+      if (this.accounts.some((a) => a.email === body?.email?.toLowerCase())) {
+        return Response.json({ detail: 'An account with this email already exists.' }, { status: 409 })
+      }
+      const account: FakeAccount = {
+        id: `u${this.nextId++}`,
+        email: body!.email.toLowerCase(),
+        name: body?.name ?? '',
+        role: this.accounts.length === 0 ? 'admin' : 'user',
+        is_active: true,
+        created_at: this.now(),
+        password: body!.password,
+        token: `token-${this.nextId++}`,
+      }
+      this.accounts.push(account)
+      return this.session(account.token)
+    }
+
+    // ---- Everything else needs a valid token ----
+    const token = new Headers(init.headers).get('Authorization')?.replace('Bearer ', '')
+    const caller = this.accounts.find((a) => a.token === token && a.is_active)
+    if (!caller) return Response.json({ detail: 'Your session has expired. Please log in again.' }, { status: 401 })
+
+    if (pathname === '/api/auth/me') return Response.json(this.publicUser(caller))
+    if (pathname === '/api/users' && method === 'GET') return Response.json(this.accounts.map((a) => this.publicUser(a)))
+    const userMatch = pathname.match(/^\/api\/users\/([^/]+)$/)
+    if (userMatch && method === 'PATCH') {
+      const account = this.accounts.find((a) => a.id === userMatch[1])!
+      Object.assign(account, body)
+      return Response.json(this.publicUser(account))
+    }
     if (pathname === '/api/models') return Response.json(this.modelsResponse)
     if (pathname.startsWith('/api/providers')) return this.handleProviders(pathname, method, body)
 

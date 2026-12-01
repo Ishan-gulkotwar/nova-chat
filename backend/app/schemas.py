@@ -7,9 +7,9 @@ expose (or accept) database-only fields.
 from datetime import UTC, datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl, SecretStr
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, HttpUrl, SecretStr
 
-from app.models import MessageStatus, ProviderKind
+from app.models import MessageStatus, ProviderKind, UserRole
 from app.providers import ModelInfo
 
 
@@ -133,3 +133,46 @@ class ModelsResponse(BaseModel):
 
     models: list[ModelInfo]
     errors: list[ProviderIssue]
+
+
+# ---- Auth & users -------------------------------------------------------------
+
+# Length rules only: long passphrases beat complex short passwords (NIST SP 800-63B).
+# The upper bound keeps hashing cost bounded.
+Password = Annotated[str, Field(min_length=8, max_length=128)]
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: Password
+    name: str = Field(default="", max_length=100)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    email: str
+    name: str
+    role: UserRole
+    is_active: bool
+    created_at: UTCDatetime
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int  # seconds
+    user: UserRead
+
+
+class UserUpdate(BaseModel):
+    """Admin-only changes to another account."""
+
+    role: UserRole | None = None
+    is_active: bool | None = None

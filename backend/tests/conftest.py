@@ -58,8 +58,38 @@ def provider(app: FastAPI) -> FakeProvider:
     return fake
 
 
+PASSWORD = "correct horse battery staple"
+
+
+def register(client: TestClient, email: str, password: str = PASSWORD) -> str:
+    """Create an account and return its access token."""
+    response = client.post("/api/auth/register", json={"email": email, "password": password})
+    assert response.status_code == 201, response.text
+    token: str = response.json()["access_token"]
+    return token
+
+
+def bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
 @pytest.fixture
-def client(app: FastAPI) -> Iterator[TestClient]:
+def anon_client(app: FastAPI) -> Iterator[TestClient]:
+    """A client that isn't logged in."""
     # Using TestClient as a context manager runs the app's startup (creates tables).
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def client(app: FastAPI, anon_client: TestClient) -> TestClient:
+    """A client logged in as the first account, which is the admin."""
+    token = register(anon_client, "admin@example.com")
+    return TestClient(app, headers=bearer(token))
+
+
+@pytest.fixture
+def user_client(app: FastAPI, client: TestClient, anon_client: TestClient) -> TestClient:
+    """A second, regular (non-admin) account. Depends on `client` so the admin exists first."""
+    token = register(anon_client, "user@example.com")
+    return TestClient(app, headers=bearer(token))

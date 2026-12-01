@@ -25,8 +25,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.api.providers import RegistryDep
 from app.api.sse import sse_event
+from app.auth import CurrentUser
 from app.db import SessionDep, SessionMaker
-from app.models import DEFAULT_TITLE, Conversation, Message, MessageStatus, utcnow
+from app.models import DEFAULT_TITLE, Conversation, Message, MessageStatus, User, utcnow
 from app.providers import ChatMessage, ProviderError
 from app.providers.registry import UnknownProviderError
 from app.schemas import (
@@ -45,9 +46,10 @@ router = APIRouter(prefix="/conversations", tags=["conversations"])
 TITLE_MAX_CHARS = 60
 
 
-async def get_conversation_or_404(session: AsyncSession, conversation_id: str) -> Conversation:
+async def get_conversation_or_404(session: AsyncSession, conversation_id: str, user: User) -> Conversation:
     conversation = await session.get(Conversation, conversation_id)
-    if conversation is None:
+    # Someone else's chat gets the same 404 as a missing one, so ids can't be probed.
+    if conversation is None or conversation.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
     return conversation
 
@@ -86,10 +88,16 @@ def build_prompt(conversation: Conversation, history: Sequence[Message]) -> list
 @router.get("", response_model=list[ConversationRead])
 async def list_conversations(
     session: SessionDep,
+    user: CurrentUser,
     q: str | None = Query(default=None, max_length=200, description="Search titles and message text"),
     limit: int = Query(default=100, ge=1, le=500),
 ) -> Sequence[Conversation]:
-    statement = select(Conversation).order_by(col(Conversation.updated_at).desc()).limit(limit)
+    statement = (
+        select(Conversation)
+        .where(Conversation.user_id == user.id)  # only the caller's own chats
+        .order_by(col(Conversation.updated_at).desc())
+        .limit(limit)
+    )
     if q and q.strip():
         term = q.strip()
         # A conversation matches if its title or any of its messages contains the term.
@@ -107,8 +115,11 @@ async def list_conversations(
 
 
 @router.post("", response_model=ConversationRead, status_code=status.HTTP_201_CREATED)
-async def create_conversation(body: ConversationCreate, session: SessionDep) -> Conversation:
+async def create_conversation(
+    body: ConversationCreate, session: SessionDep, user: CurrentUser
+) -> Conversation:
     conversation = Conversation(
+        user_id=user.id,
         title=body.title or DEFAULT_TITLE,
         model=body.model,
         provider=body.provider,
@@ -120,8 +131,10 @@ async def create_conversation(body: ConversationCreate, session: SessionDep) -> 
 
 
 @router.get("/{conversation_id}", response_model=ConversationDetail)
-async def get_conversation(conversation_id: str, session: SessionDep) -> ConversationDetail:
-    conversation = await get_conversation_or_404(session, conversation_id)
+async def get_conversation(
+    conversation_id: str, session: SessionDep, user: CurrentUser
+) -> ConversationDetail:
+    conversation = await get_conversation_or_404(session, conversation_id, user)
     messages = await get_messages(session, conversation_id)
     return ConversationDetail(
         **ConversationRead.model_validate(conversation).model_dump(),
@@ -131,9 +144,9 @@ async def get_conversation(conversation_id: str, session: SessionDep) -> Convers
 
 @router.patch("/{conversation_id}", response_model=ConversationRead)
 async def update_conversation(
-    conversation_id: str, body: ConversationUpdate, session: SessionDep
+    conversation_id: str, body: ConversationUpdate, session: SessionDep, user: CurrentUser
 ) -> Conversation:
-    conversation = await get_conversation_or_404(session, conversation_id)
+    conversation = await get_conversation_or_404(session, conversation_id, user)
     # exclude_unset: a field left out of the request body is left unchanged.
     for field, value in body.model_dump(exclude_unset=True).items():
         if value is not None:
@@ -145,8 +158,8 @@ async def update_conversation(
 
 
 @router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_conversation(conversation_id: str, session: SessionDep) -> Response:
-    conversation = await get_conversation_or_404(session, conversation_id)
+async def delete_conversation(conversation_id: str, session: SessionDep, user: CurrentUser) -> Response:
+    conversation = await get_conversation_or_404(session, conversation_id, user)
     # Delete messages explicitly too, so this works even if the database
     # doesn't enforce ON DELETE CASCADE.
     await session.exec(delete(Message).where(col(Message.conversation_id) == conversation_id))
@@ -193,8 +206,9 @@ async def send_message(
     request: Request,
     session: SessionDep,
     registry: RegistryDep,
+    user: CurrentUser,
 ) -> StreamingResponse:
-    conversation = await get_conversation_or_404(session, conversation_id)
+    conversation = await get_conversation_or_404(session, conversation_id, user)
     try:
         # The model can change mid-conversation; each request names its provider.
         provider = registry.get(body.provider).provider

@@ -2,9 +2,10 @@
  * Typed HTTP client for the Nova Chat backend.
  *
  * Every backend call goes through `request()` or `streamMessage()`, so error
- * handling, the base URL and (in Phase 5) auth headers live in one place.
+ * handling, the base URL and the auth header live in one place.
  */
 
+import { getToken, notifyUnauthorized } from './authToken.ts'
 import { readSSE } from './sse.ts'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
@@ -45,16 +46,32 @@ async function errorFromResponse(response: Response): Promise<ApiError> {
   return new ApiError(response.status, message)
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+function authHeader(): Record<string, string> {
+  const token = getToken()
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+/**
+ * A 401 on a normal request means our token is no longer valid: log out.
+ * (Login itself answers 401 for a wrong password, so it opts out.)
+ */
+async function checkResponse(response: Response, { isLogin = false } = {}): Promise<void> {
+  if (response.ok) return
+  if (response.status === 401 && !isLogin) notifyUnauthorized()
+  throw await errorFromResponse(response)
+}
+
+async function request<T>(path: string, init?: RequestInit, options?: { isLogin?: boolean }): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {
       Accept: 'application/json',
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...authHeader(),
       ...init?.headers,
     },
   })
-  if (!response.ok) throw await errorFromResponse(response)
+  await checkResponse(response, options)
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }
@@ -154,10 +171,47 @@ export interface ConversationCreate {
 
 export type ConversationUpdate = Partial<Pick<Conversation, 'title' | 'model' | 'provider' | 'system_prompt'>>
 
+export type UserRole = 'admin' | 'user'
+
+export interface User {
+  id: string
+  email: string
+  name: string
+  role: UserRole
+  is_active: boolean
+  created_at: string
+}
+
+export interface TokenResponse {
+  access_token: string
+  token_type: 'bearer'
+  expires_in: number
+  user: User
+}
+
+export interface Credentials {
+  email: string
+  password: string
+}
+
 // ---- Endpoints ----
 
 export const api = {
   health: () => request<HealthResponse>('/api/health'),
+
+  auth: {
+    login: (body: Credentials) =>
+      request<TokenResponse>('/api/auth/login', { method: 'POST', body: JSON.stringify(body) }, { isLogin: true }),
+    register: (body: Credentials & { name?: string }) =>
+      request<TokenResponse>('/api/auth/register', { method: 'POST', body: JSON.stringify(body) }, { isLogin: true }),
+    me: () => request<User>('/api/auth/me'),
+  },
+
+  users: {
+    list: () => request<User[]>('/api/users'),
+    update: (id: string, body: Partial<Pick<User, 'role' | 'is_active'>>) =>
+      request<User>(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  },
   models: () => request<ModelsResponse>('/api/models'),
 
   providers: {
@@ -198,11 +252,11 @@ export async function streamMessage(
   // EventSource only supports GET, so we POST with fetch and parse the SSE stream ourselves.
   const response = await fetch(`${API_BASE_URL}/api/conversations/${conversationId}/messages/stream`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...authHeader() },
     body: JSON.stringify(body),
     signal,
   })
-  if (!response.ok) throw await errorFromResponse(response)
+  await checkResponse(response)
   if (!response.body) throw new ApiError(500, 'Response has no body to stream')
 
   for await (const event of readSSE(response.body)) {

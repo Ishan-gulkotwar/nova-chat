@@ -37,12 +37,17 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173"]
 
     # --- Security --------------------------------------------------------------
-    # Master secret. The key that encrypts stored API keys is derived from it
-    # (and in Phase 5, the key that signs login tokens). Changing it makes saved
+    # Master secret. Separate keys are derived from it for encrypting stored API
+    # keys and for signing login tokens. Changing it makes saved
     # API keys unreadable, so they'd have to be re-entered.
     # Generate one with:  python -c "import secrets; print(secrets.token_urlsafe(32))"
     # SecretStr keeps it out of logs and error messages.
     secret_key: SecretStr = SecretStr(INSECURE_DEV_SECRET)
+    # How long a login lasts before the user must sign in again.
+    access_token_expire_minutes: int = 60 * 24 * 7  # one week
+    # Whether new people can sign up. The very first account can always be created
+    # (it becomes the admin); after that, set this to false for an invite-only server.
+    allow_registration: bool = True
 
     # --- Database --------------------------------------------------------------
     # SQLAlchemy async URL. SQLite file for local dev; Postgres in Docker/production

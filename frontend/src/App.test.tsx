@@ -38,11 +38,13 @@ describe('App', () => {
   beforeEach(() => {
     backend = new FakeBackend()
     backend.install()
+    backend.signInAs('admin@example.com')
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+    localStorage.clear()
   })
 
   it('creates a chat on the first message, streams the reply and lists it in the sidebar', async () => {
@@ -136,7 +138,8 @@ describe('App', () => {
     backend.add('Baking', [{ role: 'user', content: 'sourdough starter' }])
     const user = userEvent.setup()
     renderApp('/')
-    await within(sidebar()).findByRole('link', { name: 'Python tips' })
+    // Wait for the saved login to be checked and the sidebar to appear.
+    await within(await screen.findByRole('navigation', { name: 'Chats' })).findByRole('link', { name: 'Python tips' })
 
     await user.type(screen.getByLabelText('Search chats'), 'sourdough')
 

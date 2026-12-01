@@ -2,10 +2,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { AddProviderForm } from '../components/AddProviderForm.tsx'
 import { ProviderCard } from '../components/ProviderCard.tsx'
+import { UsersSection } from '../components/UsersSection.tsx'
 import { api, type ProviderCreate, type ProviderUpdate } from '../lib/api.ts'
 import { queryKeys } from '../lib/queryKeys.ts'
 
-/** Manage LLM providers: built-in Ollama plus cloud APIs with encrypted keys. */
+/** Admin settings: LLM providers (built-in Ollama plus cloud APIs with encrypted keys) and users. */
 export function SettingsPage() {
   const queryClient = useQueryClient()
   const providers = useQuery({ queryKey: queryKeys.providers, queryFn: api.providers.list })
@@ -68,6 +69,8 @@ export function SettingsPage() {
             isSaving={create.isPending}
             error={create.error?.message}
           />
+
+          <UsersSection />
         </div>
       </main>
     </div>

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, NavLink, useMatch, useNavigate } from 'react-router'
 
+import { useAuth } from '../auth/AuthContext.tsx'
 import { useDebouncedValue } from '../hooks/useDebouncedValue.ts'
 import { api } from '../lib/api.ts'
 import { queryKeys } from '../lib/queryKeys.ts'
@@ -11,6 +12,7 @@ import { ConversationItem } from './ConversationItem.tsx'
 export function Sidebar() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const { user, isAdmin, signOut } = useAuth()
   // The sidebar lives outside <Routes>, so read the open chat's id from the URL directly.
   const activeId = useMatch('/c/:conversationId')?.params.conversationId
 
@@ -94,15 +96,28 @@ export function Sidebar() {
         </ul>
       </nav>
 
-      <div className="border-t border-zinc-800 p-3">
-        <NavLink
-          to="/settings"
-          className={({ isActive }) =>
-            `block rounded-md px-3 py-2 text-sm ${isActive ? 'bg-zinc-800 text-white' : 'text-zinc-300 hover:bg-zinc-800/60'}`
-          }
-        >
-          ⚙ Settings
-        </NavLink>
+      <div className="space-y-1 border-t border-zinc-800 p-3">
+        {isAdmin && (
+          <NavLink
+            to="/settings"
+            className={({ isActive }) =>
+              `block rounded-md px-3 py-2 text-sm ${isActive ? 'bg-zinc-800 text-white' : 'text-zinc-300 hover:bg-zinc-800/60'}`
+            }
+          >
+            ⚙ Settings
+          </NavLink>
+        )}
+        <div className="flex items-center gap-2 px-3 py-2">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm" title={user?.email}>
+              {user?.name || user?.email}
+            </p>
+            {isAdmin && <p className="text-xs text-zinc-500">Admin</p>}
+          </div>
+          <button type="button" onClick={signOut} className="text-xs text-zinc-400 hover:text-white">
+            Log out
+          </button>
+        </div>
       </div>
     </aside>
   )

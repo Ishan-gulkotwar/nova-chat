@@ -4,6 +4,8 @@
  */
 export const queryKeys = {
   health: ['health'] as const,
+  me: ['me'] as const,
+  users: ['users'] as const,
   models: ['models'] as const,
   providers: ['providers'] as const,
   conversations: ['conversations'] as const,
