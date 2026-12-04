@@ -7,9 +7,13 @@ exist); message ids are auto-increment integers that also give a stable order.
 
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any
 from uuid import uuid4
 
+from sqlalchemy import JSON, Column
 from sqlmodel import Field, SQLModel
+
+from app.rag.vector_type import EmbeddingType
 
 DEFAULT_TITLE = "New chat"
 
@@ -86,4 +90,41 @@ class Message(SQLModel, table=True):
     provider: str | None = Field(default=None, max_length=32)  # ...via which provider
     status: MessageStatus = MessageStatus.DONE
     error: str | None = None
+    # Document excerpts the answer was based on (RAG citations), shown under the reply.
+    sources: list[dict[str, Any]] | None = Field(default=None, sa_column=Column(JSON))
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class DocumentStatus(StrEnum):
+    PROCESSING = "processing"  # extracting, chunking and embedding in the background
+    READY = "ready"  # searchable
+    ERROR = "error"  # see Document.error
+
+
+class Document(SQLModel, table=True):
+    """A file uploaded into a chat. Its text is searchable only within that chat."""
+
+    id: str = Field(default_factory=lambda: uuid4().hex, primary_key=True, max_length=32)
+    conversation_id: str = Field(foreign_key="conversation.id", index=True, ondelete="CASCADE")
+    user_id: str = Field(foreign_key="user.id", index=True, ondelete="CASCADE", max_length=32)
+    filename: str = Field(max_length=255)
+    size_bytes: int
+    status: DocumentStatus = DocumentStatus.PROCESSING
+    error: str | None = Field(default=None, max_length=500)
+    chunk_count: int = 0
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class DocumentChunk(SQLModel, table=True):
+    """One passage of a document plus its embedding vector."""
+
+    __tablename__ = "document_chunk"
+
+    id: int | None = Field(default=None, primary_key=True)
+    document_id: str = Field(foreign_key="document.id", index=True, ondelete="CASCADE")
+    # Copied from the document so search can filter on it without a join.
+    conversation_id: str = Field(index=True, max_length=32)
+    chunk_index: int
+    page: int | None = None
+    content: str
+    embedding: Any = Field(sa_column=Column(EmbeddingType(), nullable=False))

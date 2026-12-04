@@ -14,7 +14,12 @@ from app.config import Settings
 from app.db import init_db
 from app.models import ProviderConfig
 from app.providers import ProviderError
-from app.providers.registry import ProviderRegistry, RegisteredProvider, UnavailableProvider, load_registry
+from app.providers.registry import (
+    ProviderRegistry,
+    RegisteredProvider,
+    UnavailableProvider,
+    load_registry,
+)
 from app.security import Encryptor
 from tests.conftest import FakeProvider
 

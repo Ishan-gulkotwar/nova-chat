@@ -66,7 +66,8 @@ async function request<T>(path: string, init?: RequestInit, options?: { isLogin?
     ...init,
     headers: {
       Accept: 'application/json',
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      // FormData (file uploads) sets its own multipart Content-Type with a boundary.
+      ...(init?.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
       ...authHeader(),
       ...init?.headers,
     },
@@ -147,6 +148,16 @@ export interface Conversation {
   updated_at: string
 }
 
+/** A document excerpt an answer was based on. `index` matches the [1], [2] citations in the text. */
+export interface Source {
+  index: number
+  document_id: string
+  filename: string
+  page: number | null
+  snippet: string
+  score: number
+}
+
 export interface StoredMessage {
   id: number
   role: Role
@@ -155,6 +166,19 @@ export interface StoredMessage {
   provider: string | null
   status: MessageStatus
   error: string | null
+  sources?: Source[] | null
+  created_at: string
+}
+
+export type DocumentStatus = 'processing' | 'ready' | 'error'
+
+export interface DocumentInfo {
+  id: string
+  filename: string
+  size_bytes: number
+  status: DocumentStatus
+  error: string | null
+  chunk_count: number
   created_at: string
 }
 
@@ -234,6 +258,17 @@ export const api = {
       request<Conversation>(`/api/conversations/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     remove: (id: string) => request<void>(`/api/conversations/${id}`, { method: 'DELETE' }),
   },
+
+  documents: {
+    list: (conversationId: string) => request<DocumentInfo[]>(`/api/conversations/${conversationId}/documents`),
+    upload: (conversationId: string, file: File) => {
+      const form = new FormData()
+      form.append('file', file)
+      return request<DocumentInfo>(`/api/conversations/${conversationId}/documents`, { method: 'POST', body: form })
+    },
+    remove: (conversationId: string, documentId: string) =>
+      request<void>(`/api/conversations/${conversationId}/documents/${documentId}`, { method: 'DELETE' }),
+  },
 }
 
 /**
@@ -244,10 +279,19 @@ export const api = {
  * connection, the backend notices, saves the partial reply and stops the model.
  * An aborted stream rejects with a DOMException named "AbortError".
  */
+export interface StreamHandlers {
+  onToken: (text: string) => void
+  /** The document excerpts this answer will cite (sent before the first token). */
+  onSources?: (sources: Source[]) => void
+  /** A non-fatal problem, e.g. documents couldn't be searched; the answer continues. */
+  onWarning?: (message: string) => void
+  signal?: AbortSignal
+}
+
 export async function streamMessage(
   conversationId: string,
   body: { content: string } & ModelChoice,
-  { onToken, signal }: { onToken: (text: string) => void; signal?: AbortSignal },
+  { onToken, onSources, onWarning, signal }: StreamHandlers,
 ): Promise<void> {
   // EventSource only supports GET, so we POST with fetch and parse the SSE stream ourselves.
   const response = await fetch(`${API_BASE_URL}/api/conversations/${conversationId}/messages/stream`, {
@@ -262,6 +306,8 @@ export async function streamMessage(
   for await (const event of readSSE(response.body)) {
     const data = JSON.parse(event.data) as Record<string, unknown>
     if (event.event === 'token') onToken(String(data.content ?? ''))
+    else if (event.event === 'sources') onSources?.((data.sources as Source[] | undefined) ?? [])
+    else if (event.event === 'warning') onWarning?.(String(data.message ?? ''))
     else if (event.event === 'error') throw new StreamError(String(data.message ?? 'Unknown error'))
     else if (event.event === 'done') return
   }

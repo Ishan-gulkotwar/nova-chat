@@ -1,15 +1,35 @@
-import { useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react'
 
 interface ComposerProps {
   onSend: (text: string) => void
   onStop: () => void
   isStreaming: boolean
   disabled?: boolean
+  /** When given, shows a 📎 button to attach documents (PDF, TXT, Markdown). */
+  onAttach?: (files: File[]) => void
+  isUploading?: boolean
 }
 
+export const ACCEPTED_FILES = '.pdf,.txt,.md,.markdown'
+
+
 /** The message input. Enter sends, Shift+Enter adds a new line. */
-export function Composer({ onSend, onStop, isStreaming, disabled = false }: ComposerProps) {
+export function Composer({
+  onSend,
+  onStop,
+  isStreaming,
+  disabled = false,
+  onAttach,
+  isUploading = false,
+}: ComposerProps) {
   const [text, setText] = useState('')
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  function handleFiles(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? [])
+    event.target.value = '' // allow picking the same file again later
+    if (files.length > 0) onAttach?.(files)
+  }
   const canSend = !disabled && !isStreaming && text.trim().length > 0
 
   function submit(event?: FormEvent) {
@@ -29,6 +49,29 @@ export function Composer({ onSend, onStop, isStreaming, disabled = false }: Comp
 
   return (
     <form onSubmit={submit} className="mx-auto flex w-full max-w-3xl items-end gap-2 px-4 pb-4">
+      {onAttach && (
+        <>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={ACCEPTED_FILES}
+            multiple
+            onChange={handleFiles}
+            aria-label="Attach documents"
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={disabled || isUploading}
+            title="Attach PDF, TXT or Markdown files to chat about them"
+            aria-label="Attach a document"
+            className="rounded-xl border border-zinc-700 px-3 py-3 text-sm hover:bg-zinc-800 disabled:opacity-40"
+          >
+            {isUploading ? '…' : '📎'}
+          </button>
+        </>
+      )}
       <label htmlFor="composer" className="sr-only">
         Message
       </label>

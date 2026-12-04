@@ -10,10 +10,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api import auth, conversations, health, providers, users
+from app.api import auth, conversations, documents, health, providers, users
 from app.auth import TokenService
 from app.config import Settings, get_settings
 from app.db import create_engine, create_sessionmaker, init_db
+from app.rag.embeddings import build_embedder
 from app.security import Encryptor
 
 
@@ -24,7 +25,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     e.g. a throwaway database per test.
     """
     settings = settings or get_settings()
-    engine = create_engine(settings.database_url, echo=settings.database_echo)
+    engine = create_engine(
+        settings.database_url,
+        echo=settings.database_echo,
+        pooled=settings.environment != "test",
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -44,6 +49,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.sessionmaker = create_sessionmaker(engine)
     app.state.encryptor = Encryptor(settings.secret_key.get_secret_value())
+    app.state.embedder = build_embedder(settings)
     app.state.token_service = TokenService(
         settings.secret_key.get_secret_value(), settings.access_token_expire_minutes
     )
@@ -62,6 +68,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(users.router, prefix="/api")
     app.include_router(providers.router, prefix="/api")
     app.include_router(conversations.router, prefix="/api")
+    app.include_router(documents.router, prefix="/api")
 
     return app
 

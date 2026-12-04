@@ -5,11 +5,11 @@ expose (or accept) database-only fields.
 """
 
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, HttpUrl, SecretStr
 
-from app.models import MessageStatus, ProviderKind, UserRole
+from app.models import DocumentStatus, MessageStatus, ProviderKind, UserRole
 from app.providers import ModelInfo
 
 
@@ -66,6 +66,7 @@ class MessageRead(BaseModel):
     provider: str | None
     status: MessageStatus
     error: str | None
+    sources: list[dict[str, Any]] | None = None
     created_at: UTCDatetime
 
 
@@ -176,3 +177,18 @@ class UserUpdate(BaseModel):
 
     role: UserRole | None = None
     is_active: bool | None = None
+
+
+# ---- Documents (RAG) -----------------------------------------------------------
+
+
+class DocumentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    filename: str
+    size_bytes: int
+    status: DocumentStatus
+    error: str | None
+    chunk_count: int
+    created_at: UTCDatetime

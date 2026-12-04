@@ -6,7 +6,11 @@ import httpx
 import pytest
 
 from app.providers import ChatMessage, ProviderError
-from app.providers.anthropic import ANTHROPIC_API_VERSION, AnthropicProvider, to_anthropic_payload
+from app.providers.anthropic import (
+    ANTHROPIC_API_VERSION,
+    AnthropicProvider,
+    to_anthropic_payload,
+)
 from app.providers.openai_compatible import OpenAICompatibleProvider
 
 

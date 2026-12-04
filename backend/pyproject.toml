@@ -1,6 +1,6 @@
 [project]
 name = "nova-chat-backend"
-version = "0.5.0"
+version = "0.6.0"
 description = "FastAPI backend for Nova Chat, a self-hosted AI chat app"
 requires-python = ">=3.11"
 dependencies = [
@@ -15,9 +15,16 @@ dependencies = [
     "pwdlib[argon2]>=0.2",  # password hashing (Argon2id)
     "pyjwt>=2.9",  # signed login tokens (JWT)
     "email-validator>=2.2",  # validates email addresses (pydantic EmailStr)
+    "python-multipart>=0.0.18",  # file uploads (multipart/form-data)
+    "pypdf>=5.0",  # text extraction from PDFs
+    "numpy>=2.0",  # vector math for the SQLite similarity search
+    "pgvector>=0.3",  # Postgres vector column type + similarity operators
 ]
 
 [project.optional-dependencies]
+postgres = [
+    "asyncpg>=0.30",  # async Postgres driver (Docker / production)
+]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",  # lets tests be `async def`

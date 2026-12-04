@@ -9,16 +9,19 @@ from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 SessionMaker = async_sessionmaker[AsyncSession]
 
 
-def create_engine(database_url: str, echo: bool = False) -> AsyncEngine:
-    engine = create_async_engine(database_url, echo=echo)
+def create_engine(database_url: str, echo: bool = False, pooled: bool = True) -> AsyncEngine:
+    # pooled=False is for tests: test clients may run each request on a new event loop,
+    # and asyncpg connections can't be reused across loops. Real servers keep the pool.
+    engine = create_async_engine(database_url, echo=echo, **({} if pooled else {"poolclass": NullPool}))
 
     if engine.dialect.name == "sqlite":
         # SQLite ignores foreign keys unless asked, per connection.
@@ -46,6 +49,8 @@ async def init_db(engine: AsyncEngine) -> None:
     import app.models  # noqa: F401  (registers the tables on SQLModel.metadata)
 
     async with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(SQLModel.metadata.create_all)
 
 

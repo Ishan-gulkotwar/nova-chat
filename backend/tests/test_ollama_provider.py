@@ -20,7 +20,17 @@ async def collect(provider: OllamaProvider, model: str = "llama3.2") -> list[str
 async def test_list_models_maps_ollama_tags() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/api/tags"
-        return httpx.Response(200, json={"models": [{"name": "llama3.2:latest", "size": 2019393189}]})
+        return httpx.Response(
+            200,
+            json={
+                "models": [
+                    {"name": "llama3.2:latest", "size": 2019393189, "details": {"families": ["llama"]}},
+                    # Embedding models can't chat, so they're hidden from the model picker.
+                    {"name": "nomic-embed-text:latest", "details": {"families": ["nomic-bert"]}},
+                    {"name": "mxbai-embed-large:latest", "details": {"families": ["bert"]}},
+                ]
+            },
+        )
 
     models = await make_provider(handler).list_models()
 

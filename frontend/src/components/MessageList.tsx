@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 
 import type { UiMessage } from '../hooks/useChat.ts'
 import { Markdown } from './Markdown.tsx'
+import { Sources } from './Sources.tsx'
 
 function MessageBubble({ message }: { message: UiMessage }) {
   if (message.role === 'user') {
@@ -24,6 +25,7 @@ function MessageBubble({ message }: { message: UiMessage }) {
           <span className="h-2 w-2 animate-bounce rounded-full bg-zinc-500" />
         </span>
       )}
+      {message.sources && message.sources.length > 0 && <Sources sources={message.sources} />}
       {message.status === 'stopped' && <p className="text-xs text-zinc-500">Stopped</p>}
       {message.model && message.status !== 'streaming' && (
         <p className="text-xs text-zinc-600" title={`Answered by ${message.model}`}>

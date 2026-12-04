@@ -1,17 +1,28 @@
 """Shared pytest fixtures. pytest loads this file automatically."""
 
+import hashlib
+import os
+import re
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
+import anyio
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.api.conversations import get_embedder
 from app.api.providers import get_registry
 from app.config import Settings
 from app.main import create_app
 from app.providers import ChatMessage, LLMProvider, ModelInfo, ProviderError
 from app.providers.registry import ProviderRegistry, RegisteredProvider
+from app.rag.embeddings import Embedder
+
+# Run the whole suite against Postgres + pgvector by setting e.g.
+#   TEST_DATABASE_URL=postgresql+asyncpg://postgres@localhost:5432/nova_test
+# Otherwise each test gets its own temporary SQLite file.
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
 
 class FakeProvider(LLMProvider):
@@ -37,12 +48,55 @@ class FakeProvider(LLMProvider):
             raise ProviderError("model crashed")
 
 
+class FakeEmbedder(Embedder):
+    """Deterministic embeddings: each word is hashed into one of 256 dimensions.
+
+    Texts that share words get similar vectors, so similarity search behaves
+    realistically in tests without a real embedding model.
+    """
+
+    model = "fake-embed"
+    dimensions = 256
+
+    def __init__(self) -> None:
+        self.fail = False
+        self.calls: list[list[str]] = []
+
+    async def _embed(self, texts: list[str]) -> list[list[float]]:
+        if self.fail:
+            raise ProviderError("Could not connect to the embedding model")
+        self.calls.append(texts)
+        vectors = []
+        for text in texts:
+            vector = [0.0] * self.dimensions
+            for word in re.findall(r"[a-z0-9]+", text.lower()):
+                vector[int(hashlib.md5(word.encode()).hexdigest(), 16) % self.dimensions] += 1.0
+            vectors.append(vector)
+        return vectors
+
+
+async def _reset_postgres(url: str) -> None:
+    """Start every Postgres test from empty tables."""
+    from sqlmodel import SQLModel
+
+    import app.models  # noqa: F401
+    from app.db import create_engine, init_db
+
+    engine = create_engine(url)
+    async with engine.begin() as conn:
+        await conn.run_sync(SQLModel.metadata.drop_all)
+    await init_db(engine)
+    await engine.dispose()
+
+
 @pytest.fixture
 def app(tmp_path: Path) -> FastAPI:
-    """A fresh app with its own throwaway SQLite database for each test."""
+    """A fresh app with an empty database for each test."""
+    if TEST_DATABASE_URL:
+        anyio.run(_reset_postgres, TEST_DATABASE_URL)
     settings = Settings(
         environment="test",
-        database_url=f"sqlite+aiosqlite:///{tmp_path / 'test.db'}",
+        database_url=TEST_DATABASE_URL or f"sqlite+aiosqlite:///{tmp_path / 'test.db'}",
         secret_key="test-secret-key-that-is-long-enough-123",  # type: ignore[arg-type]
         ollama_enabled=False,  # never call a real Ollama from tests
     )
@@ -71,6 +125,14 @@ def register(client: TestClient, email: str, password: str = PASSWORD) -> str:
 
 def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def embedder(app: FastAPI) -> FakeEmbedder:
+    """A fake embedding model, swapped in via dependency overrides."""
+    fake = FakeEmbedder()
+    app.dependency_overrides[get_embedder] = lambda: fake
+    return fake
 
 
 @pytest.fixture

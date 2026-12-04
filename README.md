@@ -4,7 +4,7 @@ A self-hosted AI chat app: a ChatGPT-style interface for local models through
 [Ollama](https://ollama.com) and cloud models through OpenAI-compatible APIs (Groq, OpenAI,
 OpenRouter, ...) and Anthropic's Claude API.
 
-> **Status:** early development (Phase 5 of 9: accounts and authentication).
+> **Status:** early development (Phase 6 of 9: chat with your documents).
 
 ## Features (so far)
 
@@ -24,15 +24,19 @@ OpenRouter, ...) and Anthropic's Claude API.
   private to its owner (other users get a 404, not a 403)
 - **Admin role**: the first account becomes admin; admins manage providers and users
   (promote, deactivate), regular users just chat
+- **Chat with your documents (RAG)**: attach PDF, TXT or Markdown files to a chat; they're chunked
+  and embedded in the background, the most relevant passages are retrieved for each question,
+  and answers **cite their sources** (file + page) with expandable excerpts
+- Vector search with **pgvector** on PostgreSQL, and a numpy fallback on SQLite for local development
 
 ## Tech stack
 
 | Layer    | Tech                                                                 |
 | -------- | -------------------------------------------------------------------- |
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS v4, TanStack Query, React Router, react-markdown |
-| Backend  | Python 3.11+, FastAPI, SQLModel (async SQLAlchemy), SQLite, httpx, SSE, cryptography (Fernet), Argon2 (pwdlib), PyJWT |
+| Backend  | Python 3.11+, FastAPI, SQLModel (async SQLAlchemy), SQLite / PostgreSQL + pgvector, httpx, SSE, Fernet, Argon2, PyJWT, pypdf, numpy |
 | Testing  | pytest (backend), Vitest + Testing Library (frontend)                |
-| Planned  | Alembic, PostgreSQL + pgvector, Docker, GitHub Actions CI            |
+| Planned  | Alembic migrations, Docker Compose, GitHub Actions CI                |
 
 ## Project structure
 
@@ -45,7 +49,12 @@ nova-chat/
 ## Getting started (local development)
 
 **Prerequisites:** Python 3.11+, Node.js 20+, Git, and [Ollama](https://ollama.com/download)
-with at least one model pulled (e.g. `ollama pull llama3.2`).
+with a chat model and the embedding model used for documents:
+
+```powershell
+ollama pull llama3.2
+ollama pull nomic-embed-text
+```
 
 ### 1. Backend (Windows PowerShell)
 
@@ -94,6 +103,10 @@ cd backend;  python -m pytest
 cd frontend; npm test
 ```
 
+The backend suite can also run against PostgreSQL + pgvector:
+`TEST_DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/nova_test python -m pytest`
+(install the driver with `python -m pip install -e ".[dev,postgres]"`).
+
 ## Roadmap
 
 - [x] Phase 1: Monorepo setup, FastAPI + React hello world
@@ -101,7 +114,7 @@ cd frontend; npm test
 - [x] Phase 3: Persistent chat history
 - [x] Phase 4: Multiple providers (Ollama, OpenAI-compatible, Anthropic), encrypted API keys
 - [x] Phase 5: Authentication (JWT), per-user chats, admin role
-- [ ] Phase 6: RAG: chat with your documents
+- [x] Phase 6: RAG: chat with your documents
 - [ ] Phase 7: Tool calling (calculator, time, web reader, web search)
 - [ ] Phase 8: Docker Compose, migrations, linting, GitHub Actions CI
 - [ ] Phase 9: Live demo deployment

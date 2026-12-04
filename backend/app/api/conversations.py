@@ -9,6 +9,8 @@ Routes (all under /api/conversations):
     POST   /{id}/messages/stream     send a message, stream the reply (SSE)
 
 SSE events from the stream endpoint:
+    sources -> {"sources": [...]}   document excerpts used for this answer (only if the chat has documents)
+    warning -> {"message": str}     e.g. documents couldn't be searched; the answer continues without them
     token -> {"content": str}
     error -> {"message": str, "message_id": int}   (sent after the partial reply is saved)
     done  -> {"message_id": int}                   (sent after the reply is saved)
@@ -16,20 +18,34 @@ SSE events from the stream endpoint:
 
 import logging
 from collections.abc import AsyncIterator, Sequence
+from typing import Annotated, Any
 
 import anyio
-from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
-from sqlmodel import col, delete, or_, select
+from sqlmodel import col, delete, exists, or_, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.api.providers import RegistryDep
 from app.api.sse import sse_event
 from app.auth import CurrentUser
+from app.config import Settings
 from app.db import SessionDep, SessionMaker
-from app.models import DEFAULT_TITLE, Conversation, Message, MessageStatus, User, utcnow
+from app.models import (
+    DEFAULT_TITLE,
+    Conversation,
+    Document,
+    DocumentChunk,
+    DocumentStatus,
+    Message,
+    MessageStatus,
+    User,
+    utcnow,
+)
 from app.providers import ChatMessage, ProviderError
 from app.providers.registry import UnknownProviderError
+from app.rag.embeddings import Embedder
+from app.rag.service import context_prompt, retrieve, to_sources
 from app.schemas import (
     ConversationCreate,
     ConversationDetail,
@@ -42,6 +58,15 @@ from app.schemas import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
+
+
+def get_embedder(request: Request) -> Embedder:
+    """Dependency: the embedding model used for document search. Tests override it."""
+    embedder: Embedder = request.app.state.embedder
+    return embedder
+
+
+EmbedderDep = Annotated[Embedder, Depends(get_embedder)]
 
 TITLE_MAX_CHARS = 60
 
@@ -69,11 +94,15 @@ def title_from_message(content: str) -> str:
     return first_line[: TITLE_MAX_CHARS - 1].rstrip() + "…"
 
 
-def build_prompt(conversation: Conversation, history: Sequence[Message]) -> list[ChatMessage]:
-    """System prompt (if any) followed by every usable earlier turn."""
+def build_prompt(
+    conversation: Conversation, history: Sequence[Message], context: str | None = None
+) -> list[ChatMessage]:
+    """System prompt (if any), document context (if any), then every usable earlier turn."""
     prompt = []
     if conversation.system_prompt.strip():
         prompt.append(ChatMessage(role="system", content=conversation.system_prompt))
+    if context:
+        prompt.append(ChatMessage(role="system", content=context))
     prompt += [
         ChatMessage(role=m.role, content=m.content)  # type: ignore[arg-type]
         for m in history
@@ -160,9 +189,11 @@ async def update_conversation(
 @router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_conversation(conversation_id: str, session: SessionDep, user: CurrentUser) -> Response:
     conversation = await get_conversation_or_404(session, conversation_id, user)
-    # Delete messages explicitly too, so this works even if the database
+    # Delete children explicitly too, so this works even if the database
     # doesn't enforce ON DELETE CASCADE.
     await session.exec(delete(Message).where(col(Message.conversation_id) == conversation_id))
+    await session.exec(delete(DocumentChunk).where(col(DocumentChunk.conversation_id) == conversation_id))
+    await session.exec(delete(Document).where(col(Document.conversation_id) == conversation_id))
     await session.delete(conversation)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -179,6 +210,7 @@ async def save_reply(
     content: str,
     status_: MessageStatus,
     error: str | None,
+    sources: list[dict[str, Any]] | None,
 ) -> int | None:
     async with sessionmaker() as session:
         message = Message(
@@ -189,6 +221,7 @@ async def save_reply(
             provider=provider,
             status=status_,
             error=error,
+            sources=sources or None,
         )
         session.add(message)
         conversation = await session.get(Conversation, conversation_id)
@@ -207,6 +240,7 @@ async def send_message(
     session: SessionDep,
     registry: RegistryDep,
     user: CurrentUser,
+    embedder: EmbedderDep,
 ) -> StreamingResponse:
     conversation = await get_conversation_or_404(session, conversation_id, user)
     try:
@@ -228,15 +262,43 @@ async def send_message(
     session.add(conversation)
     await session.commit()
 
-    # 2. Build the prompt from the saved history (including the new message).
-    prompt = build_prompt(conversation, await get_messages(session, conversation_id))
+    history = await get_messages(session, conversation_id)
+    has_documents = (
+        await session.exec(
+            select(
+                exists().where(
+                    Document.conversation_id == conversation_id, Document.status == DocumentStatus.READY
+                )
+            )
+        )
+    ).one()
     sessionmaker: SessionMaker = request.app.state.sessionmaker
+    settings: Settings = request.app.state.settings
 
     async def event_stream() -> AsyncIterator[str]:
         parts: list[str] = []
         reply_status = MessageStatus.DONE
         error: str | None = None
         message_id: int | None = None
+        sources: list[dict[str, Any]] = []
+
+        # 2. If the chat has documents, find the passages most relevant to this message.
+        context = None
+        if has_documents:
+            try:
+                chunks = await retrieve(
+                    sessionmaker, embedder, conversation_id, body.content, settings.retrieval_top_k
+                )
+            except ProviderError as exc:
+                yield sse_event("warning", {"message": f"Couldn't search your documents: {exc}"})
+            else:
+                if chunks:
+                    sources = to_sources(chunks)
+                    context = context_prompt(chunks)
+                    yield sse_event("sources", {"sources": sources})
+
+        # 3. Build the prompt: system prompt, document excerpts, then the saved history.
+        prompt = build_prompt(conversation, history, context)
         try:
             async for token in provider.stream_chat(body.model, prompt):
                 if await request.is_disconnected():
@@ -252,7 +314,7 @@ async def send_message(
             reply_status = MessageStatus.STOPPED
             raise
         finally:
-            # 3. Save the reply, even a partial one. Shielded, because this can
+            # 4. Save the reply, even a partial one. Shielded, because this can
             # run while the request is being cancelled, and we still want the
             # write to finish.
             with anyio.CancelScope(shield=True):
@@ -264,6 +326,7 @@ async def send_message(
                     "".join(parts),
                     reply_status,
                     error,
+                    sources,
                 )
         # The final event goes out only after the reply is saved, so a client
         # that reloads the conversation right away always sees it.

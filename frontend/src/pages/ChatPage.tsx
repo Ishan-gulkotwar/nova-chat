@@ -3,11 +3,12 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
 import { Composer } from '../components/Composer.tsx'
+import { DocumentsBar } from '../components/DocumentsBar.tsx'
 import { MessageList } from '../components/MessageList.tsx'
 import { ModelSelector } from '../components/ModelSelector.tsx'
 import { SystemPromptEditor } from '../components/SystemPromptEditor.tsx'
 import { toUiMessage, useChat } from '../hooks/useChat.ts'
-import { ApiError, api, type ConversationDetail, type ModelChoice } from '../lib/api.ts'
+import { ApiError, api, type ConversationDetail, type DocumentInfo, type ModelChoice } from '../lib/api.ts'
 import { queryKeys } from '../lib/queryKeys.ts'
 
 /** Handed from the "new chat" page to the freshly created chat via router state. */
@@ -55,7 +56,40 @@ export function ChatPage() {
   const [isEditingPrompt, setIsEditingPrompt] = useState(false)
   const systemPrompt = conversationId ? (detail.data?.system_prompt ?? '') : draftSystemPrompt
 
-  const { pending, isStreaming, send, stop } = useChat(conversationId)
+  const { pending, isStreaming, warning, send, stop } = useChat(conversationId)
+
+  // Documents attached to this chat. Poll while any are still being indexed.
+  const documents = useQuery({
+    queryKey: queryKeys.documents(conversationId ?? ''),
+    queryFn: () => api.documents.list(conversationId!),
+    enabled: Boolean(conversationId),
+    refetchInterval: (query) => (query.state.data?.some((d) => d.status === 'processing') ? 1000 : false),
+  })
+  const uploadDocuments = useMutation({
+    mutationFn: async (files: File[]) => {
+      // Documents belong to a chat, so a new chat is created first.
+      let chatId = conversationId
+      if (!chatId) {
+        const created = await createConversation.mutateAsync({ ...choice, system_prompt: draftSystemPrompt })
+        queryClient.setQueryData<ConversationDetail>(queryKeys.conversation(created.id), {
+          ...created,
+          messages: [],
+        })
+        chatId = created.id
+      }
+      for (const file of files) await api.documents.upload(chatId, file)
+      return chatId
+    },
+    onSuccess: (chatId) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.documents(chatId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.conversations })
+      if (chatId !== conversationId) navigate(`/c/${chatId}`)
+    },
+  })
+  const removeDocument = useMutation({
+    mutationFn: (doc: DocumentInfo) => api.documents.remove(conversationId!, doc.id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.documents(conversationId!) }),
+  })
 
   const createConversation = useMutation({ mutationFn: api.conversations.create })
   const updateSystemPrompt = useMutation({
@@ -116,7 +150,11 @@ export function ChatPage() {
   }
 
   const messages = [...(detail.data?.messages.map(toUiMessage) ?? []), ...pending]
-  const errorBanner = models.error?.message ?? createConversation.error?.message
+  const errorBanner =
+    models.error?.message ??
+    createConversation.error?.message ??
+    uploadDocuments.error?.message ??
+    removeDocument.error?.message
   // Some providers failed to list models (e.g. Ollama isn't running): warn, but keep the rest usable.
   const providerWarnings = models.data?.errors ?? []
 
@@ -178,11 +216,19 @@ export function ChatPage() {
       </main>
 
       <footer className="pt-2">
+        {warning && (
+          <p role="status" className="mx-auto mb-2 w-full max-w-3xl px-4 text-xs text-amber-300">
+            ⚠ {warning}
+          </p>
+        )}
+        <DocumentsBar documents={documents.data ?? []} onRemove={(doc) => removeDocument.mutate(doc)} />
         <Composer
           onSend={handleSend}
           onStop={stop}
           isStreaming={isStreaming || createConversation.isPending}
           disabled={!choice}
+          onAttach={(files) => uploadDocuments.mutate(files)}
+          isUploading={uploadDocuments.isPending}
         />
       </footer>
     </div>

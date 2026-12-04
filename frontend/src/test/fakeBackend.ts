@@ -5,7 +5,15 @@
  */
 import { vi } from 'vitest'
 
-import type { ConversationDetail, ModelsResponse, Provider, StoredMessage, User } from '../lib/api.ts'
+import type {
+  ConversationDetail,
+  DocumentInfo,
+  ModelsResponse,
+  Provider,
+  Source,
+  StoredMessage,
+  User,
+} from '../lib/api.ts'
 
 const encoder = new TextEncoder()
 const token = (content: string) => `event: token\ndata: ${JSON.stringify({ content })}\n\n`
@@ -49,6 +57,10 @@ export class FakeBackend {
     },
   ]
   conversations = new Map<string, ConversationDetail>()
+  /** Documents per conversation. New uploads are "processing" until listed once, then "ready". */
+  documents = new Map<string, DocumentInfo[]>()
+  /** If set, the next answer's stream starts with this warning event. */
+  streamWarning: string | null = null
   modelsResponse: ModelsResponse = {
     models: [
       { id: 'llama3.2:latest', name: 'llama3.2', provider: 'ollama', provider_name: 'Ollama', size_bytes: 1 },
@@ -140,7 +152,9 @@ export class FakeBackend {
   private handle(url: string, init: RequestInit): Response {
     const { pathname, searchParams } = new URL(url, 'http://test')
     const method = init.method ?? 'GET'
-    const body = init.body ? (JSON.parse(String(init.body)) as Record<string, string>) : undefined
+    const isUpload = init.body instanceof FormData
+    const body =
+      init.body && !isUpload ? (JSON.parse(String(init.body)) as Record<string, string>) : undefined
     this.requests.push({ method, path: pathname, body })
 
     if (pathname === '/api/health') return Response.json({ status: 'ok', version: '0.5.0' })
@@ -205,6 +219,9 @@ export class FakeBackend {
       return Response.json(this.summary(this.conversations.get(id)!), { status: 201 })
     }
 
+    const docsMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/documents(?:\/([^/]+))?$/)
+    if (docsMatch) return this.handleDocuments(docsMatch[1], docsMatch[2], method, init.body)
+
     const match = pathname.match(/^\/api\/conversations\/([^/]+)(\/messages\/stream)?$/)
     const conversation = match ? this.conversations.get(match[1]) : undefined
     if (!match || !conversation) return Response.json({ detail: 'Conversation not found' }, { status: 404 })
@@ -217,6 +234,42 @@ export class FakeBackend {
     }
     if (method === 'DELETE') {
       this.conversations.delete(conversation.id)
+      return new Response(null, { status: 204 })
+    }
+    return new Response('not found', { status: 404 })
+  }
+
+  private handleDocuments(chatId: string, docId: string | undefined, method: string, body: unknown): Response {
+    if (!this.conversations.has(chatId)) return Response.json({ detail: 'Conversation not found' }, { status: 404 })
+    const docs = this.documents.get(chatId) ?? []
+    this.documents.set(chatId, docs)
+    if (method === 'GET') {
+      const snapshot = docs.map((d) => ({ ...d }))
+      for (const d of docs) if (d.status === 'processing') Object.assign(d, { status: 'ready', chunk_count: 4 })
+      return Response.json(snapshot)
+    }
+    if (method === 'POST') {
+      const file = (body as FormData).get('file') as File
+      if (!/\.(pdf|txt|md|markdown)$/i.test(file.name)) {
+        return Response.json(
+          { detail: 'Unsupported file type. Upload PDF, TXT or Markdown files.' },
+          { status: 415 },
+        )
+      }
+      const doc: DocumentInfo = {
+        id: `d${this.nextId++}`,
+        filename: file.name,
+        size_bytes: file.size,
+        status: 'processing',
+        error: null,
+        chunk_count: 0,
+        created_at: this.now(),
+      }
+      docs.push(doc)
+      return Response.json(doc, { status: 201 })
+    }
+    if (method === 'DELETE') {
+      this.documents.set(chatId, docs.filter((d) => d.id !== docId))
       return new Response(null, { status: 204 })
     }
     return new Response('not found', { status: 404 })
@@ -268,6 +321,19 @@ export class FakeBackend {
   private stream(conversation: ConversationDetail, request: Record<string, string>, signal?: AbortSignal): Response {
     const plan = this.streamPlan
     const content = request.content
+    const readyDocs = (this.documents.get(conversation.id) ?? []).filter((d) => d.status === 'ready')
+    const sources: Source[] = readyDocs.map((d, i) => ({
+      index: i + 1,
+      document_id: d.id,
+      filename: d.filename,
+      page: 2,
+      snippet: 'The launch date is March 14.',
+      score: 0.9,
+    }))
+    const preamble =
+      (this.streamWarning ? `event: warning\ndata: ${JSON.stringify({ message: this.streamWarning })}\n\n` : '') +
+      (sources.length ? `event: sources\ndata: ${JSON.stringify({ sources })}\n\n` : '')
+    this.streamWarning = null
     conversation.messages.push(this.message('user', content))
     Object.assign(conversation, { model: request.model, provider: request.provider })
     if (conversation.title === 'New chat') conversation.title = content
@@ -275,6 +341,7 @@ export class FakeBackend {
 
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
+        if (preamble) controller.enqueue(encoder.encode(preamble))
         for (const chunk of plan.chunks) controller.enqueue(encoder.encode(token(chunk)))
         if (plan.keepOpen) {
           // Like a real browser: aborting the request errors the body stream.
@@ -297,6 +364,7 @@ export class FakeBackend {
       model: request.model,
       provider: request.provider,
       error: plan.error ?? null,
+      sources: sources.length ? sources : null,
     })
     return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
   }

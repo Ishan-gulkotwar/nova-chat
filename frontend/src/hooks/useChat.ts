@@ -8,6 +8,7 @@ import {
   type ModelChoice,
   type MessageStatus,
   type Role,
+  type Source,
   type StoredMessage,
 } from '../lib/api.ts'
 import { queryKeys } from '../lib/queryKeys.ts'
@@ -22,6 +23,8 @@ export interface UiMessage {
   /** Which model wrote an assistant message (shown under it). */
   model?: string | null
   provider?: string | null
+  /** Document excerpts this answer cites. */
+  sources?: Source[] | null
 }
 
 export function toUiMessage(message: StoredMessage): UiMessage {
@@ -47,6 +50,9 @@ export function useChat(conversationId: string | undefined) {
   const queryClient = useQueryClient()
   const [pending, setPending] = useState<UiMessage[]>([])
   const [isStreaming, setIsStreaming] = useState(false)
+  // A non-fatal problem with the latest answer (e.g. documents couldn't be searched).
+  // Kept until the next message, since the reply itself is reloaded from the server.
+  const [warning, setWarning] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   // Abort any in-flight request if the user navigates away.
@@ -67,22 +73,31 @@ export function useChat(conversationId: string | undefined) {
       }
       const show = () => setPending([user, reply])
       show()
+      setWarning(null)
       setIsStreaming(true)
 
       const controller = new AbortController()
       abortRef.current = controller
       // True once the server has saved the user's message (i.e. streaming began).
       let saved = false
+      const markSaved = () => {
+        if (saved) return
+        saved = true
+        // The server just saved the user's message and auto-title: refresh the sidebar.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.conversations })
+      }
 
       try {
         await streamMessage(conversationId, { content, ...choice }, {
           signal: controller.signal,
+          onSources: (sources) => {
+            markSaved()
+            reply = { ...reply, sources }
+            show()
+          },
+          onWarning: setWarning,
           onToken: (token) => {
-            if (!saved) {
-              saved = true
-              // The server just saved the user's message and auto-title: refresh the sidebar.
-              void queryClient.invalidateQueries({ queryKey: queryKeys.conversations })
-            }
+            markSaved()
             reply = { ...reply, content: reply.content + token }
             show()
           },
@@ -130,7 +145,7 @@ export function useChat(conversationId: string | undefined) {
 
   const stop = useCallback(() => abortRef.current?.abort(), [])
 
-  return { pending, isStreaming, send, stop }
+  return { pending, isStreaming, warning, send, stop }
 }
 
 let tempId = -1
@@ -143,6 +158,7 @@ function toStored(message: UiMessage): StoredMessage {
     provider: message.provider ?? null,
     status: message.status === 'streaming' ? 'done' : message.status,
     error: message.error ?? null,
+    sources: message.sources ?? null,
     created_at: new Date().toISOString(),
   }
 }

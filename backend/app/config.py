@@ -69,6 +69,19 @@ class Settings(BaseSettings):
     # Upper bound on reply length for providers that require one (Anthropic).
     llm_max_output_tokens: int = 4096
 
+    # --- Documents (RAG) -------------------------------------------------------
+    # Embeddings turn text into vectors so similar meanings end up close together.
+    # "ollama" runs locally (ollama pull nomic-embed-text); "openai" works with any
+    # OpenAI-compatible /embeddings endpoint (OpenAI, Together, LM Studio...).
+    embedding_provider: Literal["ollama", "openai"] = "ollama"
+    embedding_model: str = "nomic-embed-text"
+    embedding_base_url: str | None = None  # default: OLLAMA_BASE_URL for "ollama"
+    embedding_api_key: SecretStr | None = None
+    max_upload_mb: int = 10
+    chunk_size: int = 1000  # characters per chunk (~250 tokens)
+    chunk_overlap: int = 150  # characters shared between neighbouring chunks
+    retrieval_top_k: int = 5  # how many chunks to give the model per question
+
     @model_validator(mode="after")
     def _require_real_secret_in_production(self) -> Self:
         if self.environment == "production" and (

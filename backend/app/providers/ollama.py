@@ -9,10 +9,17 @@ API reference: https://github.com/ollama/ollama/blob/main/docs/api.md
 
 import json
 from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 
 from app.providers.base import ChatMessage, LLMProvider, ModelInfo, ProviderError
+
+
+def is_embedding_model(model: dict[str, Any]) -> bool:
+    """Embedding models (e.g. nomic-embed-text) can't chat, so keep them out of the model picker."""
+    families = set((model.get("details") or {}).get("families") or [])
+    return "embed" in model["name"].lower() or bool(families & {"bert", "nomic-bert"})
 
 
 class OllamaProvider(LLMProvider):
@@ -52,6 +59,7 @@ class OllamaProvider(LLMProvider):
                 size_bytes=model.get("size"),
             )
             for model in data.get("models", [])
+            if not is_embedding_model(model)
         ]
 
     async def stream_chat(self, model: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
