@@ -15,6 +15,29 @@ import { queryKeys } from '../lib/queryKeys.ts'
 interface HandoffState {
   pendingMessage: string
   choice: ModelChoice
+  useTools: boolean
+}
+
+const TOOLS_STORAGE_KEY = 'nova-chat.tools-enabled'
+
+/** Remember the Tools toggle per browser (falls back to "on" if storage is unavailable). */
+function useToolsToggle(): [boolean, (on: boolean) => void] {
+  const [enabled, setEnabled] = useState(() => {
+    try {
+      return localStorage.getItem(TOOLS_STORAGE_KEY) !== 'false'
+    } catch {
+      return true
+    }
+  })
+  const update = (on: boolean) => {
+    setEnabled(on)
+    try {
+      localStorage.setItem(TOOLS_STORAGE_KEY, String(on))
+    } catch {
+      // not persisted; fine
+    }
+  }
+  return [enabled, update]
 }
 
 /**
@@ -57,6 +80,11 @@ export function ChatPage() {
   const systemPrompt = conversationId ? (detail.data?.system_prompt ?? '') : draftSystemPrompt
 
   const { pending, isStreaming, warning, send, stop } = useChat(conversationId)
+
+  // Tools (calculator, clock, web): on by default, remembered per browser.
+  const [toolsEnabled, setToolsEnabled] = useToolsToggle()
+  const availableTools = useQuery({ queryKey: queryKeys.tools, queryFn: api.tools, staleTime: Infinity })
+  const toolNames = availableTools.data?.map((t) => t.name).join(', ')
 
   // Documents attached to this chat. Poll while any are still being indexed.
   const documents = useQuery({
@@ -110,7 +138,7 @@ export function ChatPage() {
     if (!conversationId || !handoff?.pendingMessage) return
     const timer = setTimeout(() => {
       navigate(location.pathname, { replace: true, state: null }) // don't resend on refresh
-      void send(handoff.pendingMessage, handoff.choice)
+      void send(handoff.pendingMessage, handoff.choice, { useTools: handoff.useTools })
     }, 0)
     return () => clearTimeout(timer)
   }, [conversationId, location.state, location.pathname, navigate, send])
@@ -118,7 +146,7 @@ export function ChatPage() {
   async function handleSend(text: string) {
     if (!choice) return
     if (conversationId) {
-      void send(text, choice)
+      void send(text, choice, { useTools: toolsEnabled })
       return
     }
     const created = await createConversation.mutateAsync({ ...choice, system_prompt: draftSystemPrompt })
@@ -126,7 +154,7 @@ export function ChatPage() {
       ...created,
       messages: [],
     })
-    const handoff: HandoffState = { pendingMessage: text, choice }
+    const handoff: HandoffState = { pendingMessage: text, choice, useTools: toolsEnabled }
     navigate(`/c/${created.id}`, { state: handoff })
   }
 
@@ -163,6 +191,21 @@ export function ChatPage() {
       <header className="flex items-center gap-3 border-b border-zinc-800 px-4 py-3">
         <h2 className="min-w-0 truncate font-medium">{detail.data?.title ?? 'New chat'}</h2>
         <div className="ml-auto flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setToolsEnabled(!toolsEnabled)}
+            aria-pressed={toolsEnabled}
+            title={
+              toolsEnabled
+                ? `Tools on: the model may use ${toolNames ?? 'tools'}`
+                : 'Tools off: the model answers on its own'
+            }
+            className={`rounded-lg border px-3 py-1.5 text-sm ${
+              toolsEnabled ? 'border-indigo-500 bg-indigo-500/10 text-indigo-200' : 'border-zinc-700 text-zinc-400'
+            } hover:bg-zinc-800`}
+          >
+            🔧 Tools
+          </button>
           <button
             type="button"
             onClick={() => setIsEditingPrompt((open) => !open)}

@@ -8,6 +8,7 @@ export const queryKeys = {
   users: ['users'] as const,
   models: ['models'] as const,
   providers: ['providers'] as const,
+  tools: ['tools'] as const,
   conversations: ['conversations'] as const,
   conversationList: (q: string) => ['conversations', 'list', q] as const,
   conversation: (id: string) => ['conversation', id] as const,

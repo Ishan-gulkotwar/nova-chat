@@ -61,6 +61,10 @@ export class FakeBackend {
   documents = new Map<string, DocumentInfo[]>()
   /** If set, the next answer's stream starts with this warning event. */
   streamWarning: string | null = null
+  /** When the request has use_tools, the answer "uses" these tools first (a web search by default). */
+  toolPlan: { name: string; arguments: Record<string, unknown>; ok: boolean; summary: string }[] = [
+    { name: 'web_search', arguments: { query: 'nova launch date' }, ok: true, summary: 'Searched "nova launch date" · 1 results' },
+  ]
   modelsResponse: ModelsResponse = {
     models: [
       { id: 'llama3.2:latest', name: 'llama3.2', provider: 'ollama', provider_name: 'Ollama', size_bytes: 1 },
@@ -199,6 +203,14 @@ export class FakeBackend {
       return Response.json(this.publicUser(account))
     }
     if (pathname === '/api/models') return Response.json(this.modelsResponse)
+    if (pathname === '/api/tools') {
+      return Response.json([
+        { name: 'calculator', description: 'math' },
+        { name: 'current_time', description: 'time' },
+        { name: 'read_web_page', description: 'read' },
+        { name: 'web_search', description: 'search' },
+      ])
+    }
     if (pathname.startsWith('/api/providers')) return this.handleProviders(pathname, method, body)
 
     if (pathname === '/api/conversations' && method === 'GET') {
@@ -318,9 +330,9 @@ export class FakeBackend {
     return new Response('not found', { status: 404 })
   }
 
-  private stream(conversation: ConversationDetail, request: Record<string, string>, signal?: AbortSignal): Response {
+  private stream(conversation: ConversationDetail, request: Record<string, unknown>, signal?: AbortSignal): Response {
     const plan = this.streamPlan
-    const content = request.content
+    const content = String(request.content)
     const readyDocs = (this.documents.get(conversation.id) ?? []).filter((d) => d.status === 'ready')
     const sources: Source[] = readyDocs.map((d, i) => ({
       index: i + 1,
@@ -330,12 +342,31 @@ export class FakeBackend {
       snippet: 'The launch date is March 14.',
       score: 0.9,
     }))
-    const preamble =
-      (this.streamWarning ? `event: warning\ndata: ${JSON.stringify({ message: this.streamWarning })}\n\n` : '') +
-      (sources.length ? `event: sources\ndata: ${JSON.stringify({ sources })}\n\n` : '')
+    const sse = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+    let preamble =
+      (this.streamWarning ? sse('warning', { message: this.streamWarning }) : '') +
+      (sources.length ? sse('sources', { sources }) : '')
+    const toolCalls = request.use_tools
+      ? this.toolPlan.map((step, i) => ({ id: `tc${i}`, ...step }))
+      : []
+    for (const call of toolCalls) {
+      preamble += sse('tool_call', { id: call.id, name: call.name, arguments: call.arguments })
+      if (call.name === 'web_search' && call.ok) {
+        const web: Source = {
+          index: sources.length + 1,
+          kind: 'web',
+          title: 'Nova launch announcement',
+          url: 'https://news.example.com/nova',
+          snippet: 'Nova launches March 14.',
+        }
+        sources.push(web)
+        preamble += sse('sources', { sources: [web] })
+      }
+      preamble += sse('tool_result', { id: call.id, name: call.name, ok: call.ok, summary: call.summary })
+    }
     this.streamWarning = null
     conversation.messages.push(this.message('user', content))
-    Object.assign(conversation, { model: request.model, provider: request.provider })
+    Object.assign(conversation, { model: String(request.model), provider: String(request.provider) })
     if (conversation.title === 'New chat') conversation.title = content
     conversation.updated_at = this.now()
 
@@ -361,10 +392,11 @@ export class FakeBackend {
     const reply = this.message('assistant', plan.chunks.join(''), plan.error ? 'error' : 'done')
     conversation.messages.push({
       ...reply,
-      model: request.model,
-      provider: request.provider,
+      model: String(request.model),
+      provider: String(request.provider),
       error: plan.error ?? null,
       sources: sources.length ? sources : null,
+      tool_calls: toolCalls.length ? toolCalls : null,
     })
     return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
   }

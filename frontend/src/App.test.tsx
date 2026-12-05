@@ -63,7 +63,12 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: 'Hi there' })).toBeInTheDocument()
     const streams = backend.requests.filter((r) => r.path.endsWith('/messages/stream'))
     expect(streams).toHaveLength(1) // sent exactly once, even in StrictMode
-    expect(streams[0].body).toEqual({ content: 'Hi there', model: 'llama3.2:latest', provider: 'ollama' })
+    expect(streams[0].body).toEqual({
+      content: 'Hi there',
+      model: 'llama3.2:latest',
+      provider: 'ollama',
+      use_tools: true, // Tools are on by default
+    })
   })
 
   it('loads a saved chat from its URL', async () => {
@@ -184,8 +189,8 @@ describe('App', () => {
     await waitFor(() => expect(screen.getAllByText('world')).toHaveLength(2))
     const streams = backend.requests.filter((r) => r.path.endsWith('/messages/stream'))
     expect(streams.map((r) => r.body)).toEqual([
-      { content: 'First', model: 'llama3.2:latest', provider: 'ollama' },
-      { content: 'Second', model: 'llama-3.3-70b', provider: 'groq1' },
+      { content: 'First', model: 'llama3.2:latest', provider: 'ollama', use_tools: true },
+      { content: 'Second', model: 'llama-3.3-70b', provider: 'groq1', use_tools: true },
     ])
     // Each reply is labelled with the model that wrote it.
     expect(await screen.findByTitle('Answered by llama3.2:latest')).toHaveTextContent('llama3.2')

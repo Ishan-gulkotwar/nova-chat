@@ -36,6 +36,11 @@ async def raise_for_status(response: httpx.Response, provider_name: str) -> None
         return
     body = (await response.aread()).decode(errors="replace")
     detail = error_detail(body)
+    if "tool_use_failed" in body or "tool call validation failed" in detail.lower():
+        raise ProviderError(
+            f"{provider_name} rejected a tool call the model made ({detail[:200]}). "
+            "Try rephrasing, or turn Tools off for this question."
+        )
     if response.status_code in (401, 403):
         raise ProviderError(f"{provider_name} rejected the API key ({response.status_code}): {detail}")
     if response.status_code == 429:

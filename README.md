@@ -4,7 +4,7 @@ A self-hosted AI chat app: a ChatGPT-style interface for local models through
 [Ollama](https://ollama.com) and cloud models through OpenAI-compatible APIs (Groq, OpenAI,
 OpenRouter, ...) and Anthropic's Claude API.
 
-> **Status:** early development (Phase 6 of 9: chat with your documents).
+> **Status:** early development (Phase 7 of 9: tool calling).
 
 ## Features (so far)
 
@@ -28,13 +28,18 @@ OpenRouter, ...) and Anthropic's Claude API.
   and embedded in the background, the most relevant passages are retrieved for each question,
   and answers **cite their sources** (file + page) with expandable excerpts
 - Vector search with **pgvector** on PostgreSQL, and a numpy fallback on SQLite for local development
+- **Tool calling** with a bounded agent loop (max 5 rounds), implemented for all three provider
+  formats (Ollama, OpenAI-compatible, Anthropic). Tools: a safe AST-based **calculator**, the
+  **current time** in any time zone, a **web page reader** hardened against SSRF (blocks private
+  and internal addresses, re-checks every redirect and the connected IP), and **web search**
+  via Tavily with numbered, linked citations. Each tool call is shown live in the chat and saved
 
 ## Tech stack
 
 | Layer    | Tech                                                                 |
 | -------- | -------------------------------------------------------------------- |
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS v4, TanStack Query, React Router, react-markdown |
-| Backend  | Python 3.11+, FastAPI, SQLModel (async SQLAlchemy), SQLite / PostgreSQL + pgvector, httpx, SSE, Fernet, Argon2, PyJWT, pypdf, numpy |
+| Backend  | Python 3.11+, FastAPI, SQLModel (async SQLAlchemy), SQLite / PostgreSQL + pgvector, httpx, SSE, Fernet, Argon2, PyJWT, pypdf, numpy, BeautifulSoup |
 | Testing  | pytest (backend), Vitest + Testing Library (frontend)                |
 | Planned  | Alembic migrations, Docker Compose, GitHub Actions CI                |
 
@@ -86,6 +91,10 @@ Open the app and **create an account: the first one becomes the admin**. Then ad
 providers (e.g. a free [Groq](https://console.groq.com/keys) key) under **Settings**.
 Set `ALLOW_REGISTRATION=false` in `backend/.env` to stop new sign-ups.
 
+For the web search tool, add a free [Tavily](https://app.tavily.com) key to `backend/.env`:
+`TAVILY_API_KEY=tvly-...` (the other tools work without it). Toggle tools per message with
+the **🔧 Tools** button in the chat header.
+
 ### 2. Frontend (second terminal)
 
 ```powershell
@@ -115,7 +124,7 @@ The backend suite can also run against PostgreSQL + pgvector:
 - [x] Phase 4: Multiple providers (Ollama, OpenAI-compatible, Anthropic), encrypted API keys
 - [x] Phase 5: Authentication (JWT), per-user chats, admin role
 - [x] Phase 6: RAG: chat with your documents
-- [ ] Phase 7: Tool calling (calculator, time, web reader, web search)
+- [x] Phase 7: Tool calling (calculator, time, web reader, web search)
 - [ ] Phase 8: Docker Compose, migrations, linting, GitHub Actions CI
 - [ ] Phase 9: Live demo deployment
 

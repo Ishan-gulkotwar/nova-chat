@@ -5,7 +5,24 @@ Each provider (Ollama, any OpenAI-compatible API, Anthropic) implements the same
 is talking to. `registry.py` decides which providers are available.
 """
 
-from app.providers.base import ChatMessage, LLMProvider, ModelInfo, ProviderError
+from app.providers.base import (
+    ChatMessage,
+    LLMProvider,
+    ModelInfo,
+    ProviderError,
+    StreamItem,
+    ToolCall,
+    ToolSpec,
+)
 from app.providers.ollama import OllamaProvider
 
-__all__ = ["ChatMessage", "LLMProvider", "ModelInfo", "OllamaProvider", "ProviderError"]
+__all__ = [
+    "ChatMessage",
+    "LLMProvider",
+    "ModelInfo",
+    "OllamaProvider",
+    "ProviderError",
+    "StreamItem",
+    "ToolCall",
+    "ToolSpec",
+]

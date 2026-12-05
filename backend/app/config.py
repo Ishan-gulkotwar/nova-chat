@@ -82,6 +82,14 @@ class Settings(BaseSettings):
     chunk_overlap: int = 150  # characters shared between neighbouring chunks
     retrieval_top_k: int = 5  # how many chunks to give the model per question
 
+    # --- Tools --------------------------------------------------------------------
+    # Tavily web search (https://app.tavily.com). Without a key, the search tool is
+    # simply not offered; the calculator, clock and web page reader still work.
+    tavily_api_key: SecretStr | None = None
+    tools_max_rounds: int = 5  # tool-call rounds per answer before the model must reply
+    web_fetch_max_bytes: int = 2 * 1024 * 1024
+    web_fetch_timeout_seconds: float = 15.0
+
     @model_validator(mode="after")
     def _require_real_secret_in_production(self) -> Self:
         if self.environment == "production" and (

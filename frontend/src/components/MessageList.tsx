@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import type { UiMessage } from '../hooks/useChat.ts'
 import { Markdown } from './Markdown.tsx'
 import { Sources } from './Sources.tsx'
+import { ToolActivityList } from './ToolActivityList.tsx'
 
 function MessageBubble({ message }: { message: UiMessage }) {
   if (message.role === 'user') {
@@ -17,8 +18,9 @@ function MessageBubble({ message }: { message: UiMessage }) {
 
   return (
     <div className="space-y-2" data-testid="assistant-message">
+      {message.toolCalls && message.toolCalls.length > 0 && <ToolActivityList calls={message.toolCalls} />}
       {message.content && <Markdown content={message.content} />}
-      {message.status === 'streaming' && !message.content && (
+      {message.status === 'streaming' && !message.content && !message.toolCalls?.some((c) => c.ok === undefined) && (
         <span className="inline-flex gap-1" aria-label="Assistant is thinking">
           <span className="h-2 w-2 animate-bounce rounded-full bg-zinc-500 [animation-delay:-0.3s]" />
           <span className="h-2 w-2 animate-bounce rounded-full bg-zinc-500 [animation-delay:-0.15s]" />

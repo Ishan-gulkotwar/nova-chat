@@ -18,7 +18,15 @@ from typing import Any
 
 import httpx
 
-from app.providers.base import ChatMessage, LLMProvider, ModelInfo, ProviderError
+from app.providers.base import (
+    ChatMessage,
+    LLMProvider,
+    ModelInfo,
+    ProviderError,
+    StreamItem,
+    ToolCall,
+    ToolSpec,
+)
 from app.providers.http import raise_for_status, transport_error
 from app.providers.sse import iter_sse
 
@@ -26,17 +34,39 @@ ANTHROPIC_API_VERSION = "2023-06-01"
 DEFAULT_BASE_URL = "https://api.anthropic.com"
 
 
+def _blocks(message: ChatMessage) -> list[dict[str, Any]]:
+    """One message as Anthropic content blocks."""
+    if message.role == "tool":
+        return [{"type": "tool_result", "tool_use_id": message.tool_call_id, "content": message.content}]
+    blocks: list[dict[str, Any]] = [{"type": "text", "text": message.content}] if message.content else []
+    for call in message.tool_calls or []:
+        blocks.append({"type": "tool_use", "id": call.id, "name": call.name, "input": call.arguments})
+    return blocks
+
+
 def to_anthropic_payload(messages: list[ChatMessage]) -> tuple[str, list[dict[str, Any]]]:
-    """Split out the system prompt and merge consecutive same-role turns."""
+    """Split out the system prompt, convert tool messages, and merge consecutive same-role turns.
+
+    Anthropic has no "tool" role: tool results go back as `tool_result` blocks in
+    a user turn, and the model's requests are `tool_use` blocks in its own turn.
+    """
     system = "\n\n".join(m.content for m in messages if m.role == "system")
     turns: list[dict[str, Any]] = []
     for message in messages:
         if message.role == "system":
             continue
-        if turns and turns[-1]["role"] == message.role:
-            turns[-1]["content"] += "\n\n" + message.content
+        role = "user" if message.role == "tool" else message.role
+        blocks = _blocks(message)
+        if not blocks:
+            continue
+        if turns and turns[-1]["role"] == role:
+            turns[-1]["content"].extend(blocks)
         else:
-            turns.append({"role": message.role, "content": message.content})
+            turns.append({"role": role, "content": blocks})
+    # Plain-text turns are sent as simple strings (merged with blank lines).
+    for turn in turns:
+        if all(block["type"] == "text" for block in turn["content"]):
+            turn["content"] = "\n\n".join(block["text"] for block in turn["content"])
     return system, turns
 
 
@@ -79,7 +109,9 @@ class AnthropicProvider(LLMProvider):
             for m in data.get("data", [])
         ]
 
-    async def stream_chat(self, model: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
+    async def stream_chat(
+        self, model: str, messages: list[ChatMessage], tools: list[ToolSpec] | None = None
+    ) -> AsyncIterator[StreamItem]:
         system, turns = to_anthropic_payload(messages)
         payload: dict[str, Any] = {
             "model": model,
@@ -89,6 +121,12 @@ class AnthropicProvider(LLMProvider):
         }
         if system:
             payload["system"] = system
+        if tools:
+            payload["tools"] = [
+                {"name": t.name, "description": t.description, "input_schema": t.parameters} for t in tools
+            ]
+        # tool_use blocks stream their JSON input in pieces; assemble them by block index.
+        tool_blocks: dict[int, dict[str, str]] = {}
         try:
             async with (
                 self._client() as client,
@@ -98,10 +136,25 @@ class AnthropicProvider(LLMProvider):
                 async for event in iter_sse(response):
                     data = json.loads(event.data)
                     kind = data.get("type", event.event)
-                    if kind == "content_block_delta":
+                    if kind == "content_block_start":
+                        block = data.get("content_block", {})
+                        if block.get("type") == "tool_use":
+                            tool_blocks[data.get("index", 0)] = {
+                                "id": block["id"], "name": block["name"], "input": "",
+                            }
+                    elif kind == "content_block_delta":
                         delta = data.get("delta", {})
                         if delta.get("type") == "text_delta" and delta.get("text"):
                             yield delta["text"]
+                        elif delta.get("type") == "input_json_delta":
+                            tool_blocks[data.get("index", 0)]["input"] += delta.get("partial_json", "")
+                    elif kind == "content_block_stop" and data.get("index", 0) in tool_blocks:
+                        block = tool_blocks.pop(data.get("index", 0))
+                        try:
+                            arguments = json.loads(block["input"]) if block["input"] else {}
+                        except json.JSONDecodeError:
+                            arguments = {"__invalid_json__": block["input"][:500]}
+                        yield ToolCall(id=block["id"], name=block["name"], arguments=arguments)
                     elif kind == "error":
                         message = data.get("error", {}).get("message", "unknown error")
                         raise ProviderError(f"{self._display_name} error: {message}")

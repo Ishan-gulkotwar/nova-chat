@@ -10,20 +10,66 @@ These all implement the same two endpoints:
 
 import json
 from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 
-from app.providers.base import ChatMessage, LLMProvider, ModelInfo, ProviderError
-from app.providers.http import raise_for_status, transport_error
+from app.providers.base import (
+    ChatMessage,
+    LLMProvider,
+    ModelInfo,
+    ProviderError,
+    StreamItem,
+    ToolCall,
+    ToolSpec,
+)
+from app.providers.http import error_detail, raise_for_status, transport_error
 from app.providers.sse import iter_sse
 
 # /models also lists speech, image and embedding models; hide the ones that can't chat.
 # The list is a heuristic: OpenAI-style APIs don't say which models can chat.
 NON_CHAT_MARKERS = (
-    "whisper", "tts", "orpheus", "playai",  # speech-to-text / text-to-speech
-    "embedding", "embed", "dall-e", "image",  # embeddings / image generation
-    "moderation", "guard", "transcribe", "audio", "realtime", "search",
+    "whisper",
+    "tts",
+    "orpheus",
+    "playai",  # speech-to-text / text-to-speech
+    "embedding",
+    "embed",
+    "dall-e",
+    "image",  # embeddings / image generation
+    "moderation",
+    "guard",
+    "transcribe",
+    "audio",
+    "realtime",
+    "search",
 )
+
+
+def _parse_arguments(raw: str) -> dict[str, Any]:
+    """Models occasionally emit invalid JSON; the tool then reports the problem back to them."""
+    try:
+        parsed = json.loads(raw) if raw.strip() else {}
+    except json.JSONDecodeError:
+        return {"__invalid_json__": raw[:500]}
+    return parsed if isinstance(parsed, dict) else {"value": parsed}
+
+
+def _to_openai_message(message: ChatMessage) -> dict[str, Any]:
+    if message.role == "tool":
+        return {"role": "tool", "tool_call_id": message.tool_call_id, "content": message.content}
+    out: dict[str, Any] = {"role": message.role, "content": message.content}
+    if message.tool_calls:
+        out["content"] = message.content or None
+        out["tool_calls"] = [
+            {
+                "id": c.id,
+                "type": "function",
+                "function": {"name": c.name, "arguments": json.dumps(c.arguments)},
+            }
+            for c in message.tool_calls
+        ]
+    return out
 
 
 def is_chat_model(model_id: str) -> bool:
@@ -66,12 +112,19 @@ class OpenAICompatibleProvider(LLMProvider):
         ids = sorted(m["id"] for m in data.get("data", []) if is_chat_model(m["id"]))
         return [ModelInfo(id=model_id, name=model_id, provider=self.name) for model_id in ids]
 
-    async def stream_chat(self, model: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
-        payload = {
+    async def stream_chat(
+        self, model: str, messages: list[ChatMessage], tools: list[ToolSpec] | None = None
+    ) -> AsyncIterator[StreamItem]:
+        payload: dict[str, Any] = {
             "model": model,
-            "messages": [m.model_dump() for m in messages],
+            "messages": [_to_openai_message(m) for m in messages],
             "stream": True,
         }
+        if tools:
+            payload["tools"] = [{"type": "function", "function": t.model_dump()} for t in tools]
+        # Tool calls arrive in fragments (the JSON arguments a few characters at a
+        # time), keyed by index. Collect them and emit each one when the stream ends.
+        partial_calls: dict[int, dict[str, str]] = {}
         try:
             async with (
                 self._client() as client,
@@ -83,11 +136,26 @@ class OpenAICompatibleProvider(LLMProvider):
                         break
                     chunk = json.loads(event.data)
                     if "error" in chunk:
-                        raise ProviderError(f"{self._display_name} error: {chunk['error']}")
+                        raise ProviderError(f"{self._display_name} error: {error_detail(json.dumps(chunk))}")
                     for choice in chunk.get("choices", []):
-                        content = (choice.get("delta") or {}).get("content")
-                        if content:
-                            yield content
+                        delta = choice.get("delta") or {}
+                        if delta.get("content"):
+                            yield delta["content"]
+                        for fragment in delta.get("tool_calls") or []:
+                            call = partial_calls.setdefault(
+                                fragment.get("index", 0), {"id": "", "name": "", "arguments": ""}
+                            )
+                            function = fragment.get("function") or {}
+                            call["id"] = fragment.get("id") or call["id"]
+                            call["name"] += function.get("name") or ""
+                            call["arguments"] += function.get("arguments") or ""
+                for index in sorted(partial_calls):
+                    call = partial_calls[index]
+                    yield ToolCall(
+                        id=call["id"] or f"call_{index}",
+                        name=call["name"],
+                        arguments=_parse_arguments(call["arguments"]),
+                    )
         except httpx.HTTPError as exc:
             raise transport_error(exc, self._display_name, self._base_url) from exc
         except json.JSONDecodeError as exc:

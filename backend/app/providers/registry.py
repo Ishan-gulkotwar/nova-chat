@@ -16,7 +16,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.config import Settings
 from app.models import ProviderConfig, ProviderKind
 from app.providers.anthropic import AnthropicProvider
-from app.providers.base import ChatMessage, LLMProvider, ModelInfo, ProviderError
+from app.providers.base import ChatMessage, LLMProvider, ModelInfo, ProviderError, StreamItem, ToolSpec
 from app.providers.ollama import OllamaProvider
 from app.providers.openai_compatible import OpenAICompatibleProvider
 from app.security import DecryptionError, Encryptor
@@ -49,7 +49,9 @@ class UnavailableProvider(LLMProvider):
     async def list_models(self) -> list[ModelInfo]:
         raise ProviderError(self.reason)
 
-    async def stream_chat(self, model: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
+    async def stream_chat(
+        self, model: str, messages: list[ChatMessage], tools: list[ToolSpec] | None = None
+    ) -> AsyncIterator[StreamItem]:
         raise ProviderError(self.reason)
         yield ""  # pragma: no cover  (makes this an async generator)
 

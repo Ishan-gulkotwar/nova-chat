@@ -15,7 +15,7 @@ from app.api.conversations import get_embedder
 from app.api.providers import get_registry
 from app.config import Settings
 from app.main import create_app
-from app.providers import ChatMessage, LLMProvider, ModelInfo, ProviderError
+from app.providers import ChatMessage, LLMProvider, ModelInfo, ProviderError, StreamItem, ToolSpec
 from app.providers.registry import ProviderRegistry, RegisteredProvider
 from app.rag.embeddings import Embedder
 
@@ -26,24 +26,35 @@ TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
 
 class FakeProvider(LLMProvider):
-    """Deterministic stand-in for a real LLM. Records what it was asked."""
+    """Deterministic stand-in for a real LLM. Records what it was asked.
+
+    `script` lets a test play out a tool-using conversation: each call to
+    stream_chat pops the next list of items (text chunks and/or ToolCalls).
+    When the script runs out, it falls back to `chunks`.
+    """
 
     name = "fake"
 
     def __init__(self, chunks: list[str] | None = None, fail: bool = False) -> None:
         self.chunks = chunks if chunks is not None else ["Hello", ", ", "world"]
         self.fail = fail
+        self.script: list[list[StreamItem]] = []
         self.calls: list[tuple[str, list[ChatMessage]]] = []
+        self.tools_offered: list[list[ToolSpec] | None] = []
 
     async def list_models(self) -> list[ModelInfo]:
         if self.fail:
             raise ProviderError("Could not connect to Ollama")
         return [ModelInfo(id="fake-model", name="fake-model", provider=self.name)]
 
-    async def stream_chat(self, model: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
-        self.calls.append((model, messages))
-        for chunk in self.chunks:
-            yield chunk
+    async def stream_chat(
+        self, model: str, messages: list[ChatMessage], tools: list[ToolSpec] | None = None
+    ) -> AsyncIterator[StreamItem]:
+        self.calls.append((model, list(messages)))
+        self.tools_offered.append(tools)
+        items: list[StreamItem] = self.script.pop(0) if self.script else list(self.chunks)
+        for item in items:
+            yield item
         if self.fail:
             raise ProviderError("model crashed")
 

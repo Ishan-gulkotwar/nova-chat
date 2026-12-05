@@ -92,6 +92,8 @@ class Message(SQLModel, table=True):
     error: str | None = None
     # Document excerpts the answer was based on (RAG citations), shown under the reply.
     sources: list[dict[str, Any]] | None = Field(default=None, sa_column=Column(JSON))
+    # Tools the model used for this reply: name, arguments, ok, one-line summary.
+    tool_calls: list[dict[str, Any]] | None = Field(default=None, sa_column=Column(JSON))
     created_at: datetime = Field(default_factory=utcnow)
 
 

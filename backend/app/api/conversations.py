@@ -9,9 +9,11 @@ Routes (all under /api/conversations):
     POST   /{id}/messages/stream     send a message, stream the reply (SSE)
 
 SSE events from the stream endpoint:
-    sources -> {"sources": [...]}   document excerpts used for this answer (only if the chat has documents)
-    warning -> {"message": str}     e.g. documents couldn't be searched; the answer continues without them
-    token -> {"content": str}
+    sources     -> {"sources": [...]}   citations to ADD: document excerpts, then web pages/results from tools
+    warning     -> {"message": str}     e.g. documents couldn't be searched; the answer continues without them
+    tool_call   -> {"id", "name", "arguments"}       the model started using a tool
+    tool_result -> {"id", "name", "ok", "summary"}   ...and what came back
+    token       -> {"content": str}
     error -> {"message": str, "message_id": int}   (sent after the partial reply is saved)
     done  -> {"message_id": int}                   (sent after the reply is saved)
 """
@@ -53,7 +55,10 @@ from app.schemas import (
     ConversationUpdate,
     MessageRead,
     SendMessageRequest,
+    ToolInfo,
 )
+from app.tools.base import Tool, ToolContext
+from app.tools.loop import TOOLS_SYSTEM_PROMPT, TextDelta, ToolFinished, ToolStarted, run_agent
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +72,15 @@ def get_embedder(request: Request) -> Embedder:
 
 
 EmbedderDep = Annotated[Embedder, Depends(get_embedder)]
+
+
+def get_tools(request: Request) -> dict[str, Tool]:
+    """Dependency: the tools this server offers. Tests override it."""
+    tools: dict[str, Tool] = request.app.state.tools
+    return tools
+
+
+ToolsDep = Annotated[dict[str, Tool], Depends(get_tools)]
 
 TITLE_MAX_CHARS = 60
 
@@ -211,6 +225,7 @@ async def save_reply(
     status_: MessageStatus,
     error: str | None,
     sources: list[dict[str, Any]] | None,
+    tool_calls: list[dict[str, Any]] | None,
 ) -> int | None:
     async with sessionmaker() as session:
         message = Message(
@@ -222,6 +237,7 @@ async def save_reply(
             status=status_,
             error=error,
             sources=sources or None,
+            tool_calls=tool_calls or None,
         )
         session.add(message)
         conversation = await session.get(Conversation, conversation_id)
@@ -241,6 +257,7 @@ async def send_message(
     registry: RegistryDep,
     user: CurrentUser,
     embedder: EmbedderDep,
+    tools: ToolsDep,
 ) -> StreamingResponse:
     conversation = await get_conversation_or_404(session, conversation_id, user)
     try:
@@ -281,6 +298,7 @@ async def send_message(
         error: str | None = None
         message_id: int | None = None
         sources: list[dict[str, Any]] = []
+        tool_records: list[dict[str, Any]] = []
 
         # 2. If the chat has documents, find the passages most relevant to this message.
         context = None
@@ -299,14 +317,46 @@ async def send_message(
 
         # 3. Build the prompt: system prompt, document excerpts, then the saved history.
         prompt = build_prompt(conversation, history, context)
+        enabled_tools = tools if body.use_tools else {}
+        if enabled_tools:
+            prompt.insert(0, ChatMessage(role="system", content=TOOLS_SYSTEM_PROMPT))
+        # Web citations continue the numbering after any document sources.
+        tool_context = ToolContext(next_source_index=len(sources) + 1)
         try:
-            async for token in provider.stream_chat(body.model, prompt):
+            # 4. Generate, running any tools the model asks for (bounded rounds).
+            async for event in run_agent(
+                provider, body.model, prompt, enabled_tools, settings.tools_max_rounds, tool_context
+            ):
                 if await request.is_disconnected():
                     reply_status = MessageStatus.STOPPED
                     logger.info("Client disconnected; stopping generation")
                     return
-                parts.append(token)
-                yield sse_event("token", {"content": token})
+                if isinstance(event, TextDelta):
+                    parts.append(event.text)
+                    yield sse_event("token", {"content": event.text})
+                elif isinstance(event, ToolStarted):
+                    call = event.call
+                    yield sse_event(
+                        "tool_call", {"id": call.id, "name": call.name, "arguments": call.arguments}
+                    )
+                elif isinstance(event, ToolFinished):
+                    call, result = event.call, event.result
+                    tool_records.append(
+                        {
+                            "id": call.id,
+                            "name": call.name,
+                            "arguments": call.arguments,
+                            "ok": event.ok,
+                            "summary": result.summary,
+                        }
+                    )
+                    if result.sources:
+                        sources.extend(result.sources)
+                        yield sse_event("sources", {"sources": result.sources})
+                    yield sse_event(
+                        "tool_result",
+                        {"id": call.id, "name": call.name, "ok": event.ok, "summary": result.summary},
+                    )
         except ProviderError as exc:
             reply_status, error = MessageStatus.ERROR, str(exc)
         except BaseException:
@@ -314,7 +364,7 @@ async def send_message(
             reply_status = MessageStatus.STOPPED
             raise
         finally:
-            # 4. Save the reply, even a partial one. Shielded, because this can
+            # 5. Save the reply, even a partial one. Shielded, because this can
             # run while the request is being cancelled, and we still want the
             # write to finish.
             with anyio.CancelScope(shield=True):
@@ -327,6 +377,7 @@ async def send_message(
                     reply_status,
                     error,
                     sources,
+                    tool_records,
                 )
         # The final event goes out only after the reply is saved, so a client
         # that reloads the conversation right away always sees it.
@@ -340,3 +391,12 @@ async def send_message(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+tools_router = APIRouter(prefix="/tools", tags=["tools"])
+
+
+@tools_router.get("", response_model=list[ToolInfo])
+async def list_tools(tools: ToolsDep, _user: CurrentUser) -> list[ToolInfo]:
+    """The tools the model can use on this server (web_search appears only with a Tavily key)."""
+    return [ToolInfo(name=t.name, description=t.description) for t in tools.values()]

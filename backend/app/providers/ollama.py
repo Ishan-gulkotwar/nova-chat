@@ -10,10 +10,30 @@ API reference: https://github.com/ollama/ollama/blob/main/docs/api.md
 import json
 from collections.abc import AsyncIterator
 from typing import Any
+from uuid import uuid4
 
 import httpx
 
-from app.providers.base import ChatMessage, LLMProvider, ModelInfo, ProviderError
+from app.providers.base import (
+    ChatMessage,
+    LLMProvider,
+    ModelInfo,
+    ProviderError,
+    StreamItem,
+    ToolCall,
+    ToolSpec,
+)
+
+
+def _to_ollama_message(message: ChatMessage) -> dict[str, Any]:
+    out: dict[str, Any] = {"role": message.role, "content": message.content}
+    if message.tool_calls:
+        out["tool_calls"] = [
+            {"function": {"name": c.name, "arguments": c.arguments}} for c in message.tool_calls
+        ]
+    if message.role == "tool" and message.name:
+        out["tool_name"] = message.name
+    return out
 
 
 def is_embedding_model(model: dict[str, Any]) -> bool:
@@ -62,12 +82,18 @@ class OllamaProvider(LLMProvider):
             if not is_embedding_model(model)
         ]
 
-    async def stream_chat(self, model: str, messages: list[ChatMessage]) -> AsyncIterator[str]:
-        payload = {
+    async def stream_chat(
+        self, model: str, messages: list[ChatMessage], tools: list[ToolSpec] | None = None
+    ) -> AsyncIterator[StreamItem]:
+        payload: dict[str, Any] = {
             "model": model,
-            "messages": [m.model_dump() for m in messages],
+            "messages": [_to_ollama_message(m) for m in messages],
             "stream": True,
         }
+        if tools:
+            payload["tools"] = [
+                {"type": "function", "function": t.model_dump()} for t in tools
+            ]
         try:
             async with (
                 self._client() as client,
@@ -83,9 +109,17 @@ class OllamaProvider(LLMProvider):
                     chunk = json.loads(line)
                     if "error" in chunk:
                         raise ProviderError(f"Ollama error: {chunk['error']}")
-                    content = chunk.get("message", {}).get("content", "")
-                    if content:
-                        yield content
+                    message = chunk.get("message", {})
+                    if message.get("content"):
+                        yield message["content"]
+                    # Ollama sends each tool call complete (arguments already parsed).
+                    for call in message.get("tool_calls") or []:
+                        function = call.get("function", {})
+                        yield ToolCall(
+                            id=call.get("id") or f"call_{uuid4().hex[:12]}",
+                            name=function.get("name", ""),
+                            arguments=function.get("arguments") or {},
+                        )
                     if chunk.get("done"):
                         break
         except httpx.HTTPError as exc:
@@ -106,4 +140,6 @@ class OllamaProvider(LLMProvider):
             detail = json.loads(body).get("error", body)
         except json.JSONDecodeError:
             detail = body or "no details"
+        if "does not support tools" in str(detail):
+            return f"This model can't use tools ({detail}). Turn Tools off or pick another model."
         return f"Ollama error ({status}): {detail}"

@@ -1,6 +1,6 @@
 [project]
 name = "nova-chat-backend"
-version = "0.6.0"
+version = "0.7.0"
 description = "FastAPI backend for Nova Chat, a self-hosted AI chat app"
 requires-python = ">=3.11"
 dependencies = [
@@ -19,6 +19,8 @@ dependencies = [
     "pypdf>=5.0",  # text extraction from PDFs
     "numpy>=2.0",  # vector math for the SQLite similarity search
     "pgvector>=0.3",  # Postgres vector column type + similarity operators
+    "beautifulsoup4>=4.12",  # extract readable text from web pages (web reader tool)
+    "tzdata>=2024.1",  # time zone database (Windows doesn't ship one)
 ]
 
 [project.optional-dependencies]

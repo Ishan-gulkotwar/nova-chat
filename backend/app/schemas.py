@@ -67,6 +67,7 @@ class MessageRead(BaseModel):
     status: MessageStatus
     error: str | None
     sources: list[dict[str, Any]] | None = None
+    tool_calls: list[dict[str, Any]] | None = None
     created_at: UTCDatetime
 
 
@@ -78,6 +79,7 @@ class SendMessageRequest(BaseModel):
     content: str = Field(min_length=1, max_length=100_000)
     model: ModelId
     provider: ProviderId
+    use_tools: bool = False  # let the model call tools (calculator, clock, web) for this message
 
 
 # ---- Providers ----------------------------------------------------------------
@@ -192,3 +194,8 @@ class DocumentRead(BaseModel):
     error: str | None
     chunk_count: int
     created_at: UTCDatetime
+
+
+class ToolInfo(BaseModel):
+    name: str
+    description: str

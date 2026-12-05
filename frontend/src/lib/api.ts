@@ -148,14 +148,36 @@ export interface Conversation {
   updated_at: string
 }
 
-/** A document excerpt an answer was based on. `index` matches the [1], [2] citations in the text. */
+/**
+ * Something an answer was based on: a document excerpt, or (with tools) a web page or
+ * search result. `index` matches the [1], [2] citations in the text.
+ */
 export interface Source {
   index: number
-  document_id: string
-  filename: string
-  page: number | null
   snippet: string
-  score: number
+  kind?: 'document' | 'web'
+  // documents
+  document_id?: string
+  filename?: string
+  page?: number | null
+  score?: number
+  // web
+  title?: string
+  url?: string
+}
+
+/** One tool the model used while answering. `ok` is undefined while it's still running. */
+export interface ToolActivity {
+  id: string
+  name: string
+  arguments: Record<string, unknown>
+  ok?: boolean
+  summary?: string
+}
+
+export interface ToolInfo {
+  name: string
+  description: string
 }
 
 export interface StoredMessage {
@@ -167,6 +189,7 @@ export interface StoredMessage {
   status: MessageStatus
   error: string | null
   sources?: Source[] | null
+  tool_calls?: ToolActivity[] | null
   created_at: string
 }
 
@@ -237,6 +260,7 @@ export const api = {
       request<User>(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   },
   models: () => request<ModelsResponse>('/api/models'),
+  tools: () => request<ToolInfo[]>('/api/tools'),
 
   providers: {
     list: () => request<Provider[]>('/api/providers'),
@@ -281,8 +305,12 @@ export const api = {
  */
 export interface StreamHandlers {
   onToken: (text: string) => void
-  /** The document excerpts this answer will cite (sent before the first token). */
+  /** Citations to add: document excerpts first, then web pages/results as tools return them. */
   onSources?: (sources: Source[]) => void
+  /** The model started using a tool. */
+  onToolCall?: (call: ToolActivity) => void
+  /** A tool finished (successfully or not). */
+  onToolResult?: (result: Required<Pick<ToolActivity, 'id' | 'name' | 'ok' | 'summary'>>) => void
   /** A non-fatal problem, e.g. documents couldn't be searched; the answer continues. */
   onWarning?: (message: string) => void
   signal?: AbortSignal
@@ -290,8 +318,8 @@ export interface StreamHandlers {
 
 export async function streamMessage(
   conversationId: string,
-  body: { content: string } & ModelChoice,
-  { onToken, onSources, onWarning, signal }: StreamHandlers,
+  body: { content: string; use_tools?: boolean } & ModelChoice,
+  { onToken, onSources, onWarning, onToolCall, onToolResult, signal }: StreamHandlers,
 ): Promise<void> {
   // EventSource only supports GET, so we POST with fetch and parse the SSE stream ourselves.
   const response = await fetch(`${API_BASE_URL}/api/conversations/${conversationId}/messages/stream`, {
@@ -308,6 +336,9 @@ export async function streamMessage(
     if (event.event === 'token') onToken(String(data.content ?? ''))
     else if (event.event === 'sources') onSources?.((data.sources as Source[] | undefined) ?? [])
     else if (event.event === 'warning') onWarning?.(String(data.message ?? ''))
+    else if (event.event === 'tool_call') onToolCall?.(data as unknown as ToolActivity)
+    else if (event.event === 'tool_result')
+      onToolResult?.(data as unknown as Required<Pick<ToolActivity, 'id' | 'name' | 'ok' | 'summary'>>)
     else if (event.event === 'error') throw new StreamError(String(data.message ?? 'Unknown error'))
     else if (event.event === 'done') return
   }

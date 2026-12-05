@@ -16,6 +16,7 @@ from app.config import Settings, get_settings
 from app.db import create_engine, create_sessionmaker, init_db
 from app.rag.embeddings import build_embedder
 from app.security import Encryptor
+from app.tools.registry import build_tools
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -50,6 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sessionmaker = create_sessionmaker(engine)
     app.state.encryptor = Encryptor(settings.secret_key.get_secret_value())
     app.state.embedder = build_embedder(settings)
+    app.state.tools = build_tools(settings)
     app.state.token_service = TokenService(
         settings.secret_key.get_secret_value(), settings.access_token_expire_minutes
     )
@@ -68,6 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(users.router, prefix="/api")
     app.include_router(providers.router, prefix="/api")
     app.include_router(conversations.router, prefix="/api")
+    app.include_router(conversations.tools_router, prefix="/api")
     app.include_router(documents.router, prefix="/api")
 
     return app

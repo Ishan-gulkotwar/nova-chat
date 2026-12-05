@@ -10,6 +10,7 @@ import {
   type Role,
   type Source,
   type StoredMessage,
+  type ToolActivity,
 } from '../lib/api.ts'
 import { queryKeys } from '../lib/queryKeys.ts'
 
@@ -23,12 +24,14 @@ export interface UiMessage {
   /** Which model wrote an assistant message (shown under it). */
   model?: string | null
   provider?: string | null
-  /** Document excerpts this answer cites. */
+  /** Documents and web pages this answer cites. */
   sources?: Source[] | null
+  /** Tools the model used for this answer, in order. */
+  toolCalls?: ToolActivity[] | null
 }
 
-export function toUiMessage(message: StoredMessage): UiMessage {
-  return { ...message, id: String(message.id) }
+export function toUiMessage({ tool_calls, ...message }: StoredMessage): UiMessage {
+  return { ...message, id: String(message.id), toolCalls: tool_calls }
 }
 
 let localId = 0
@@ -59,7 +62,7 @@ export function useChat(conversationId: string | undefined) {
   useEffect(() => () => abortRef.current?.abort(), [])
 
   const send = useCallback(
-    async (text: string, choice: ModelChoice) => {
+    async (text: string, choice: ModelChoice, { useTools = false }: { useTools?: boolean } = {}) => {
       const content = text.trim()
       if (!conversationId || !content || !choice.model || abortRef.current) return
 
@@ -88,11 +91,23 @@ export function useChat(conversationId: string | undefined) {
       }
 
       try {
-        await streamMessage(conversationId, { content, ...choice }, {
+        await streamMessage(conversationId, { content, use_tools: useTools, ...choice }, {
           signal: controller.signal,
           onSources: (sources) => {
             markSaved()
-            reply = { ...reply, sources }
+            reply = { ...reply, sources: [...(reply.sources ?? []), ...sources] }
+            show()
+          },
+          onToolCall: (call) => {
+            markSaved()
+            reply = { ...reply, toolCalls: [...(reply.toolCalls ?? []), call] }
+            show()
+          },
+          onToolResult: (result) => {
+            reply = {
+              ...reply,
+              toolCalls: (reply.toolCalls ?? []).map((c) => (c.id === result.id ? { ...c, ...result } : c)),
+            }
             show()
           },
           onWarning: setWarning,
@@ -159,6 +174,7 @@ function toStored(message: UiMessage): StoredMessage {
     status: message.status === 'streaming' ? 'done' : message.status,
     error: message.error ?? null,
     sources: message.sources ?? null,
+    tool_calls: message.toolCalls ?? null,
     created_at: new Date().toISOString(),
   }
 }
