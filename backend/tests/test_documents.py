@@ -140,6 +140,7 @@ def test_answer_uses_the_most_relevant_chunks_and_cites_them(
     app.state.settings = app.state.settings.model_copy(update={"chunk_size": 80, "chunk_overlap": 0})
     chat = new_chat(client)
     upload(client, chat, "handbook.md", HANDBOOK.encode())
+    provider.chunks = ["Employees get 25 days ", "of vacation per year [1]."]
 
     events = ask(client, chat, "How many vacation days do employees get per year?")
 
@@ -157,9 +158,28 @@ def test_answer_uses_the_most_relevant_chunks_and_cites_them(
     assert "[1] handbook.md" in context.content and "cite" in context.content
     assert prompt[-1] == ChatMessage(role="user", content="How many vacation days do employees get per year?")
 
-    # The citations are saved with the reply, so they survive a reload.
+    # Only the cited excerpt is kept: in the final event, and saved with the reply.
+    assert events[-1][0] == "done"
+    assert [s["index"] for s in events[-1][1]["sources"]] == [1]
     reply = client.get(f"/api/conversations/{chat}").json()["messages"][-1]
-    assert reply["sources"][0]["filename"] == "handbook.md"
+    assert [(s["index"], s["filename"]) for s in reply["sources"]] == [(1, "handbook.md")]
+
+
+def test_sources_the_answer_does_not_cite_are_dropped(
+    client: TestClient, embedder: FakeEmbedder, provider: FakeProvider
+) -> None:
+    """Retrieval always finds *something*; an unrelated question shouldn't list it."""
+    chat = new_chat(client)
+    upload(client, chat, "handbook.md", HANDBOOK.encode())
+    provider.chunks = ["15% of 240 is 36."]
+
+    events = ask(client, chat, "What's 15% of 240?")
+
+    assert events[0][0] == "sources"  # shown while the answer is being written...
+    assert events[-1][0] == "done"
+    assert events[-1][1]["sources"] == []  # ...then dropped
+    reply = client.get(f"/api/conversations/{chat}").json()["messages"][-1]
+    assert reply["sources"] is None
 
 
 def test_system_prompt_comes_before_document_context(

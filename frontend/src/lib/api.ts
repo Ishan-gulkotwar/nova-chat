@@ -309,7 +309,7 @@ export const api = {
 
 /**
  * Send a message to a conversation and stream the reply. Calls `onToken` for
- * each chunk and resolves when the server sends `done`.
+ * each chunk and resolves when the server sends `done`, with the final sources.
  *
  * Pass an AbortSignal to support a Stop button: aborting closes the HTTP
  * connection, the backend notices, saves the partial reply and stops the model.
@@ -328,11 +328,17 @@ export interface StreamHandlers {
   signal?: AbortSignal
 }
 
+/** What the server says when a reply is finished and saved. */
+export interface StreamDone {
+  /** The final citations: only those the answer actually cites (absent from older servers). */
+  sources?: Source[]
+}
+
 export async function streamMessage(
   conversationId: string,
   body: { content: string; use_tools?: boolean } & ModelChoice,
   { onToken, onSources, onWarning, onToolCall, onToolResult, signal }: StreamHandlers,
-): Promise<void> {
+): Promise<StreamDone> {
   // EventSource only supports GET, so we POST with fetch and parse the SSE stream ourselves.
   const response = await fetch(`${API_BASE_URL}/api/conversations/${conversationId}/messages/stream`, {
     method: 'POST',
@@ -352,7 +358,8 @@ export async function streamMessage(
     else if (event.event === 'tool_result')
       onToolResult?.(data as unknown as Required<Pick<ToolActivity, 'id' | 'name' | 'ok' | 'summary'>>)
     else if (event.event === 'error') throw new StreamError(String(data.message ?? 'Unknown error'))
-    else if (event.event === 'done') return
+    else if (event.event === 'done')
+      return { sources: Array.isArray(data.sources) ? (data.sources as Source[]) : undefined }
   }
   // The stream ended without `done`: the connection dropped mid-reply.
   throw new StreamError('The connection closed before the reply finished.')

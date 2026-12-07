@@ -6,7 +6,7 @@ A self-hosted AI chat app: a ChatGPT-style interface for local models through
 [Ollama](https://ollama.com) and cloud models through OpenAI-compatible APIs (Groq, OpenAI,
 OpenRouter, ...) and Anthropic's Claude API.
 
-> **Status:** Phase 8 of 9 (production readiness: Docker, migrations, CI).
+> **Status:** v1.0. Deployed with Vercel (frontend), Render (API), Neon (Postgres + pgvector) and Groq.
 
 ## Features (so far)
 
@@ -28,7 +28,8 @@ OpenRouter, ...) and Anthropic's Claude API.
   (promote, deactivate), regular users just chat
 - **Chat with your documents (RAG)**: attach PDF, TXT or Markdown files to a chat; they're chunked
   and embedded in the background, the most relevant passages are retrieved for each question,
-  and answers **cite their sources** (file + page) with expandable excerpts
+  and answers **cite their sources** (file + page) with expandable excerpts; only the sources an
+  answer actually cites are kept
 - Vector search with **pgvector** on PostgreSQL, and a numpy fallback on SQLite for local development
 - **Tool calling** with a bounded agent loop (max 5 rounds), implemented for all three provider
   formats (Ollama, OpenAI-compatible, Anthropic). Tools: a safe AST-based **calculator**, the
@@ -37,6 +38,8 @@ OpenRouter, ...) and Anthropic's Claude API.
   via Tavily with numbered, linked citations. Each tool call is shown live in the chat and saved
 - **One-command deployment** with Docker Compose (nginx + FastAPI + PostgreSQL/pgvector, optional
   Ollama container); database schema managed by **Alembic** migrations that run on startup
+- **Demo-ready**: per-user daily message limit (admins exempt), invite-only mode, and a
+  "waking up the server" notice for free hosting's cold starts
 - **CI** on every push (GitHub Actions): Ruff, ESLint, Prettier, type-checking, the full test suite
   on both SQLite and PostgreSQL, a migrations-vs-models drift check, and a Docker build + health check
 
@@ -162,6 +165,33 @@ docker compose down              # stop; data stays in the "pgdata" volume
 | `db`       | PostgreSQL 16 + pgvector, not exposed outside Docker                    |
 | `ollama`   | optional (`--profile ollama`); by default the Ollama on your computer is used |
 
+## Deployment (free tier)
+
+```
+Browser ──> Vercel (React static build) ──HTTPS + CORS──> Render (FastAPI in Docker)
+                                                              ├──> Neon (Postgres + pgvector)
+                                                              ├──> Groq (chat models)
+                                                              ├──> Gemini API (document embeddings)
+                                                              └──> Tavily (web search, optional)
+```
+
+| Piece    | Host   | Config                                                                      |
+| -------- | ------ | --------------------------------------------------------------------------- |
+| Database | Neon   | Free plan, pgvector; migrations create the schema on first start             |
+| API      | Render | [`render.yaml`](render.yaml) Blueprint: free Docker service, deploys after CI passes |
+| Frontend | Vercel | Root directory `frontend`, `VITE_API_BASE_URL` = the Render URL; [`vercel.json`](frontend/vercel.json) |
+
+1. **Neon:** create a project and copy its connection string (it can be pasted as-is).
+2. **Render:** New → Blueprint → this repo. Fill in `DATABASE_URL`, `EMBEDDING_API_KEY`
+   (Gemini) and, optionally, `TAVILY_API_KEY`. Set `CORS_ORIGINS` once the frontend URL is known.
+3. **Vercel:** import the repo, root directory `frontend`, and set `VITE_API_BASE_URL`.
+4. Open the site and register: the first account is the admin (registration starts closed, so
+   nobody can claim it first). Add Groq under Settings, then set `ALLOW_REGISTRATION=true` on
+   Render to open the demo.
+
+The free API sleeps after 15 idle minutes; the first request then takes about a minute, and the
+app says so while it waits.
+
 ## Roadmap
 
 - [x] Phase 1: Monorepo setup, FastAPI + React hello world
@@ -172,7 +202,7 @@ docker compose down              # stop; data stays in the "pgdata" volume
 - [x] Phase 6: RAG: chat with your documents
 - [x] Phase 7: Tool calling (calculator, time, web reader, web search)
 - [x] Phase 8: Docker Compose, migrations, linting, GitHub Actions CI
-- [ ] Phase 9: Live demo deployment
+- [x] Phase 9: Live demo deployment and polish
 
 ## Credits
 

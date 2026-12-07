@@ -15,17 +15,19 @@ SSE events from the stream endpoint:
     tool_result -> {"id", "name", "ok", "summary"}   ...and what came back
     token       -> {"content": str}
     error -> {"message": str, "message_id": int}   (sent after the partial reply is saved)
-    done  -> {"message_id": int}                   (sent after the reply is saved)
+    done  -> {"message_id": int, "sources": [...]} (sent after the reply is saved; `sources` is the
+             final list: only what the answer cited)
 """
 
 import logging
 from collections.abc import AsyncIterator, Sequence
+from datetime import timedelta
 from typing import Annotated, Any
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
-from sqlmodel import col, delete, exists, or_, select
+from sqlmodel import col, delete, exists, func, or_, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.api.providers import RegistryDep
@@ -42,10 +44,12 @@ from app.models import (
     Message,
     MessageStatus,
     User,
+    UserRole,
     utcnow,
 )
 from app.providers import ChatMessage, ProviderError
 from app.providers.registry import UnknownProviderError
+from app.rag.citations import keep_cited
 from app.rag.embeddings import Embedder
 from app.rag.service import context_prompt, retrieve, to_sources
 from app.schemas import (
@@ -248,6 +252,30 @@ async def save_reply(
         return message.id
 
 
+async def enforce_daily_limit(session: AsyncSession, user: User, limit: int) -> None:
+    """Regular users may send `limit` messages per rolling 24 hours (0 = no limit)."""
+    if limit <= 0 or user.role == UserRole.ADMIN:
+        return
+    since = utcnow() - timedelta(hours=24)
+    sent = (
+        await session.exec(
+            select(func.count())
+            .select_from(Message)
+            .join(Conversation, col(Message.conversation_id) == col(Conversation.id))
+            .where(
+                Conversation.user_id == user.id,
+                Message.role == "user",
+                col(Message.created_at) >= since,
+            )
+        )
+    ).one()
+    if sent >= limit:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"You've reached the limit of {limit} messages per day on this demo. Please try again tomorrow.",
+        )
+
+
 @router.post("/{conversation_id}/messages/stream")
 async def send_message(
     conversation_id: str,
@@ -260,6 +288,8 @@ async def send_message(
     tools: ToolsDep,
 ) -> StreamingResponse:
     conversation = await get_conversation_or_404(session, conversation_id, user)
+    settings: Settings = request.app.state.settings
+    await enforce_daily_limit(session, user, settings.daily_message_limit)
     try:
         # The model can change mid-conversation; each request names its provider.
         provider = registry.get(body.provider).provider
@@ -290,7 +320,6 @@ async def send_message(
         )
     ).one()
     sessionmaker: SessionMaker = request.app.state.sessionmaker
-    settings: Settings = request.app.state.settings
 
     async def event_stream() -> AsyncIterator[str]:
         parts: list[str] = []
@@ -363,6 +392,10 @@ async def send_message(
             # Includes cancellation when the client disconnects mid-write.
             reply_status = MessageStatus.STOPPED
             raise
+        else:
+            # A finished answer keeps only the sources it cites. (A stopped or failed one
+            # can't be judged that way, so it keeps them all.)
+            sources = keep_cited("".join(parts), sources)
         finally:
             # 5. Save the reply, even a partial one. Shielded, because this can
             # run while the request is being cancelled, and we still want the
@@ -384,7 +417,7 @@ async def send_message(
         if error is not None:
             yield sse_event("error", {"message": error, "message_id": message_id})
         else:
-            yield sse_event("done", {"message_id": message_id})
+            yield sse_event("done", {"message_id": message_id, "sources": sources})
 
     return StreamingResponse(
         event_stream(),

@@ -166,7 +166,7 @@ def test_web_citations_continue_after_document_sources(
     assert [s["index"] for s in batches[0]] == [1]  # the document
     assert [s["index"] for s in batches[1]] == [2, 3]  # web results continue the numbering
     saved = client.get(f"/api/conversations/{chat}").json()["messages"][-1]["sources"]
-    assert [s["index"] for s in saved] == [1, 2, 3]
+    assert [s["index"] for s in saved] == [1, 2]  # result [3] was never cited
 
 
 def test_text_from_separate_rounds_is_separated(

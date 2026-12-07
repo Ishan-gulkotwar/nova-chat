@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useLocation, useParams } from 'react-router'
 
 import { AuthProvider, useAuth } from './auth/AuthContext.tsx'
 import { Sidebar } from './components/Sidebar.tsx'
+import { WakeUpNotice } from './components/WakeUpNotice.tsx'
 import { AuthPage } from './pages/AuthPage.tsx'
 import { ChatPage } from './pages/ChatPage.tsx'
 import { SettingsPage } from './pages/SettingsPage.tsx'
@@ -58,6 +59,7 @@ function Gate() {
 export default function App() {
   return (
     <AuthProvider>
+      <WakeUpNotice />
       <Gate />
     </AuthProvider>
   )

@@ -1,6 +1,6 @@
 [project]
 name = "nova-chat-backend"
-version = "0.8.0"
+version = "1.0.0"
 description = "FastAPI backend for Nova Chat, a self-hosted AI chat app"
 requires-python = ">=3.11"
 dependencies = [

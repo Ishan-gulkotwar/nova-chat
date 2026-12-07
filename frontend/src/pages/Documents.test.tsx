@@ -51,14 +51,32 @@ describe('Chatting with documents', () => {
     expect(within(chip).getByRole('status')).toHaveTextContent('Indexing…')
     await vi.waitFor(() => expect(within(chip).getByRole('status')).toHaveTextContent('✓'), { timeout: 3000 })
 
+    backend.streamPlan = { chunks: ['It launches on March 14 ', '[1].'] }
     await user.type(screen.getByLabelText('Message'), 'When is the launch?{Enter}')
 
+    await screen.findByText(/It launches on March 14/)
     const sources = await screen.findByLabelText('Sources')
     expect(within(sources).getByText('report.pdf')).toBeInTheDocument()
     expect(within(sources).getByText('· p. 2')).toBeInTheDocument()
     // Expanding a source reveals the excerpt the model was given.
     await user.click(within(sources).getByText('report.pdf'))
     expect(within(sources).getByText('The launch date is March 14.')).toBeVisible()
+  })
+
+  it('hides sources the answer does not cite', async () => {
+    const id = backend.add('Launch planning')
+    const user = userEvent.setup()
+    renderApp(`/c/${id}`)
+    await screen.findByRole('option', { name: 'llama3.2' })
+    await user.upload(screen.getByLabelText('Attach documents'), pdf())
+    const chip = await screen.findByRole('listitem', { name: 'report.pdf' })
+    await vi.waitFor(() => expect(within(chip).getByRole('status')).toHaveTextContent('✓'), { timeout: 3000 })
+
+    backend.streamPlan = { chunks: ['15% of 240 is 36.'] }
+    await user.type(screen.getByLabelText('Message'), "What's 15% of 240?{Enter}")
+
+    await screen.findByText('15% of 240 is 36.')
+    await vi.waitFor(() => expect(screen.queryByLabelText('Sources')).not.toBeInTheDocument())
   })
 
   it('attaching a file in a new chat creates the chat first', async () => {

@@ -1,0 +1,45 @@
+# Render Blueprint: the backend API as a free Docker web service.
+# Render reads this file when you create a Blueprint from the repo (render.com > New > Blueprint).
+# Values marked `sync: false` are asked for once, when the Blueprint is created.
+services:
+  - type: web
+    name: nova-chat-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    # Deploy a new commit only after GitHub Actions CI has passed on it.
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: SECRET_KEY
+        generateValue: true # random, stored by Render; encrypts saved API keys and signs logins
+      - key: DATABASE_URL
+        sync: false # Neon connection string, pasted as-is
+      - key: CORS_ORIGINS
+        sync: false # e.g. ["https://nova-chat.vercel.app"]
+      # No Ollama in the cloud: chat models come from providers added in Settings (Groq),
+      # and documents are embedded by Gemini's OpenAI-compatible API.
+      - key: OLLAMA_ENABLED
+        value: "false"
+      - key: EMBEDDING_PROVIDER
+        value: openai
+      - key: EMBEDDING_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai
+      - key: EMBEDDING_MODEL
+        value: gemini-embedding-001
+      - key: EMBEDDING_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false # optional: leave empty to turn web search off
+      # Public demo safeguards. Registration starts closed: create your own (admin)
+      # account first, then switch this to true.
+      - key: ALLOW_REGISTRATION
+        value: "false"
+      - key: DAILY_MESSAGE_LIMIT
+        value: "30"
+      - key: MAX_UPLOAD_MB
+        value: "5"

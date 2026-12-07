@@ -91,7 +91,7 @@ export function useChat(conversationId: string | undefined) {
       }
 
       try {
-        await streamMessage(
+        const done = await streamMessage(
           conversationId,
           { content, use_tools: useTools, ...choice },
           {
@@ -121,7 +121,8 @@ export function useChat(conversationId: string | undefined) {
             },
           },
         )
-        reply = { ...reply, status: 'done' }
+        // The server keeps only the sources the answer cited; show that final list.
+        reply = { ...reply, status: 'done', ...(done.sources && { sources: done.sources }) }
         saved = true
       } catch (error) {
         if (isAbortError(error)) {

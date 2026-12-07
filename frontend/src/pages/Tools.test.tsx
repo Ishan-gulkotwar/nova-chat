@@ -45,6 +45,7 @@ describe('Tools', () => {
 
     // Tools are on by default.
     expect(screen.getByRole('button', { name: '🔧 Tools' })).toHaveAttribute('aria-pressed', 'true')
+    backend.streamPlan = { chunks: ['Nova launches March 14 [1].'] }
     await user.type(screen.getByLabelText('Message'), 'When does Nova launch?{Enter}')
 
     const activity = await screen.findByRole('list', { name: 'Tool activity' })

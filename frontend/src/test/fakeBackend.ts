@@ -395,6 +395,11 @@ export class FakeBackend {
     if (conversation.title === 'New chat') conversation.title = content
     conversation.updated_at = this.now()
 
+    // Like the real server, a finished answer keeps only the sources it cites as [n].
+    const answer = plan.chunks.join('')
+    const cited = new Set([...answer.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])))
+    const final = plan.error ? sources : sources.filter((s) => cited.has(s.index))
+
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
         if (preamble) controller.enqueue(encoder.encode(preamble))
@@ -408,19 +413,19 @@ export class FakeBackend {
         }
         const end = plan.error
           ? `event: error\ndata: ${JSON.stringify({ message: plan.error })}\n\n`
-          : 'event: done\ndata: {}\n\n'
+          : sse('done', { message_id: 1, sources: final })
         controller.enqueue(encoder.encode(end))
         controller.close()
       },
     })
     // Saved like the real server does: a failed reply keeps its status and error.
-    const reply = this.message('assistant', plan.chunks.join(''), plan.error ? 'error' : 'done')
+    const reply = this.message('assistant', answer, plan.error ? 'error' : 'done')
     conversation.messages.push({
       ...reply,
       model: String(request.model),
       provider: String(request.provider),
       error: plan.error ?? null,
-      sources: sources.length ? sources : null,
+      sources: final.length ? final : null,
       tool_calls: toolCalls.length ? toolCalls : null,
     })
     return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })

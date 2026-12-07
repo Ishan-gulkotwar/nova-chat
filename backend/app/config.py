@@ -8,8 +8,9 @@ and documented in one place. Import `get_settings()` rather than instantiating
 from functools import lru_cache
 from typing import Literal, Self
 
-from pydantic import SecretStr, model_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import make_url
 
 INSECURE_DEV_SECRET = "dev-insecure-secret-change-me"
 
@@ -48,10 +49,14 @@ class Settings(BaseSettings):
     # Whether new people can sign up. The very first account can always be created
     # (it becomes the admin); after that, set this to false for an invite-only server.
     allow_registration: bool = True
+    # Messages each regular user can send per 24 hours (0 = unlimited). Keeps a public
+    # demo from using up your API quota. Admins are never limited.
+    daily_message_limit: int = 0
 
     # --- Database --------------------------------------------------------------
-    # SQLAlchemy async URL. SQLite file for local dev; Postgres in Docker/production
-    # (Phase 8), e.g. postgresql+asyncpg://user:pass@host:5432/nova_chat
+    # SQLAlchemy async URL. SQLite file for local dev; Postgres in Docker/production,
+    # e.g. postgresql+asyncpg://user:pass@host:5432/nova_chat. A plain postgresql://
+    # URL as hosts like Neon give it also works (see _normalize_database_url).
     database_url: str = "sqlite+aiosqlite:///./nova_chat.db"
     # Log every SQL statement (useful while learning, noisy otherwise).
     database_echo: bool = False
@@ -90,6 +95,11 @@ class Settings(BaseSettings):
     web_fetch_max_bytes: int = 2 * 1024 * 1024
     web_fetch_timeout_seconds: float = 15.0
 
+    @field_validator("database_url")
+    @classmethod
+    def _normalize_database_url(cls, url: str) -> str:
+        return normalize_database_url(url)
+
     @model_validator(mode="after")
     def _require_real_secret_in_production(self) -> Self:
         if self.environment == "production" and (
@@ -98,6 +108,24 @@ class Settings(BaseSettings):
         ):
             raise ValueError("Set SECRET_KEY to a random value of at least 32 characters in production.")
         return self
+
+
+def normalize_database_url(url: str) -> str:
+    """Accept Postgres URLs as hosting providers hand them out.
+
+    Neon, Render and others give `postgres(ql)://...?sslmode=require&channel_binding=require`.
+    The async driver (asyncpg) needs the `+asyncpg` scheme, spells the SSL option `ssl`,
+    and doesn't take `channel_binding`.
+    """
+    parsed = make_url(url)
+    if parsed.drivername not in ("postgres", "postgresql", "postgresql+asyncpg"):
+        return url
+    query = dict(parsed.query)
+    if "sslmode" in query:
+        query.setdefault("ssl", query.pop("sslmode"))
+    query.pop("channel_binding", None)
+    normalized = parsed.set(drivername="postgresql+asyncpg", query=query)
+    return normalized.render_as_string(hide_password=False)
 
 
 @lru_cache
