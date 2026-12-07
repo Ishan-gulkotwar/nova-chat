@@ -21,7 +21,9 @@ function renderApp(path: string) {
 }
 
 const streamBodies = () =>
-  backend.requests.filter((r) => r.path.endsWith('/messages/stream')).map((r) => r.body as Record<string, unknown>)
+  backend.requests
+    .filter((r) => r.path.endsWith('/messages/stream'))
+    .map((r) => r.body as Record<string, unknown>)
 
 describe('Tools', () => {
   beforeEach(() => {
@@ -76,7 +78,12 @@ describe('Tools', () => {
 
   it('marks failed tool calls and shows their exact arguments', async () => {
     backend.toolPlan = [
-      { name: 'read_web_page', arguments: { url: 'http://localhost/admin' }, ok: false, summary: "That address is on a private or internal network, so it can't be read." },
+      {
+        name: 'read_web_page',
+        arguments: { url: 'http://localhost/admin' },
+        ok: false,
+        summary: "That address is on a private or internal network, so it can't be read.",
+      },
     ]
     const id = backend.add('Blocked')
     const user = userEvent.setup()
@@ -102,7 +109,9 @@ describe('Tools', () => {
       provider: 'ollama',
       status: 'done',
       error: null,
-      tool_calls: [{ id: 'x', name: 'calculator', arguments: { expression: '6*7' }, ok: true, summary: '6*7 = 42' }],
+      tool_calls: [
+        { id: 'x', name: 'calculator', arguments: { expression: '6*7' }, ok: true, summary: '6*7 = 42' },
+      ],
       created_at: '2026-01-01T00:00:00Z',
     })
     renderApp(`/c/${id}`)

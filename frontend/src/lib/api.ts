@@ -248,9 +248,17 @@ export const api = {
 
   auth: {
     login: (body: Credentials) =>
-      request<TokenResponse>('/api/auth/login', { method: 'POST', body: JSON.stringify(body) }, { isLogin: true }),
+      request<TokenResponse>(
+        '/api/auth/login',
+        { method: 'POST', body: JSON.stringify(body) },
+        { isLogin: true },
+      ),
     register: (body: Credentials & { name?: string }) =>
-      request<TokenResponse>('/api/auth/register', { method: 'POST', body: JSON.stringify(body) }, { isLogin: true }),
+      request<TokenResponse>(
+        '/api/auth/register',
+        { method: 'POST', body: JSON.stringify(body) },
+        { isLogin: true },
+      ),
     me: () => request<User>('/api/auth/me'),
   },
 
@@ -284,11 +292,15 @@ export const api = {
   },
 
   documents: {
-    list: (conversationId: string) => request<DocumentInfo[]>(`/api/conversations/${conversationId}/documents`),
+    list: (conversationId: string) =>
+      request<DocumentInfo[]>(`/api/conversations/${conversationId}/documents`),
     upload: (conversationId: string, file: File) => {
       const form = new FormData()
       form.append('file', file)
-      return request<DocumentInfo>(`/api/conversations/${conversationId}/documents`, { method: 'POST', body: form })
+      return request<DocumentInfo>(`/api/conversations/${conversationId}/documents`, {
+        method: 'POST',
+        body: form,
+      })
     },
     remove: (conversationId: string, documentId: string) =>
       request<void>(`/api/conversations/${conversationId}/documents/${documentId}`, { method: 'DELETE' }),

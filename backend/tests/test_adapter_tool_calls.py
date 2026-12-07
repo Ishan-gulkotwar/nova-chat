@@ -172,7 +172,7 @@ async def test_ollama_model_without_tool_support_gets_a_helpful_error() -> None:
     provider = OllamaProvider("http://ollama.test", transport=httpx.MockTransport(handler))
     try:
         await collect(provider, HISTORY[:1], [CALC])
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         assert "Turn Tools off" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("expected an error")
@@ -273,7 +273,7 @@ async def test_groq_tool_validation_error_is_readable() -> None:
     )
     try:
         await collect(provider, HISTORY[:1], [CALC])
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         message = str(exc)
         assert message.startswith("Groq rejected a tool call the model made (tool call validation failed")
         assert "{'" not in message  # no raw Python dict in the UI

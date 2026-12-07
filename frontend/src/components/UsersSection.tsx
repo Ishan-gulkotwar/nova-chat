@@ -32,7 +32,11 @@ export function UsersSection() {
         {users.data?.map((user) => {
           const isMe = user.id === me?.id
           return (
-            <li key={user.id} aria-label={user.email} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
+            <li
+              key={user.id}
+              aria-label={user.email}
+              className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm"
+            >
               <div className="min-w-0 flex-1">
                 <p className="truncate">
                   {user.email} {isMe && <span className="text-zinc-500">(you)</span>}
@@ -44,7 +48,9 @@ export function UsersSection() {
                 <select
                   value={user.role}
                   disabled={isMe}
-                  onChange={(e) => update.mutate({ id: user.id, body: { role: e.target.value as User['role'] } })}
+                  onChange={(e) =>
+                    update.mutate({ id: user.id, body: { role: e.target.value as User['role'] } })
+                  }
                   className="rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 disabled:opacity-50"
                 >
                   <option value="user">User</option>

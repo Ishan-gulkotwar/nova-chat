@@ -66,7 +66,11 @@ async def _search_in_python(
     best = np.argsort(-scores)[:top_k]
     return [
         ScoredChunk(
-            rows[i][0].id or 0, rows[i][0].document_id, rows[i][1], rows[i][0].page, rows[i][0].content,
+            rows[i][0].id or 0,
+            rows[i][0].document_id,
+            rows[i][1],
+            rows[i][0].page,
+            rows[i][0].content,
             float(scores[i]),
         )
         for i in best

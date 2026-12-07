@@ -17,7 +17,10 @@ export function SettingsPage() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.models })
   }
 
-  const create = useMutation({ mutationFn: (body: ProviderCreate) => api.providers.create(body), onSuccess: refresh })
+  const create = useMutation({
+    mutationFn: (body: ProviderCreate) => api.providers.create(body),
+    onSuccess: refresh,
+  })
   const update = useMutation({
     mutationFn: ({ id, body }: { id: string; body: ProviderUpdate }) => api.providers.update(id, body),
     onSuccess: refresh,
@@ -35,8 +38,8 @@ export function SettingsPage() {
             <div>
               <h3 className="text-lg font-semibold">Model providers</h3>
               <p className="text-sm text-zinc-400">
-                Models from every enabled provider appear in the model picker. You can switch models in the middle
-                of a chat.
+                Models from every enabled provider appear in the model picker. You can switch models in the
+                middle of a chat.
               </p>
             </div>
 

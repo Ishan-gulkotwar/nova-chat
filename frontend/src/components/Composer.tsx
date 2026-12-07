@@ -12,7 +12,6 @@ interface ComposerProps {
 
 export const ACCEPTED_FILES = '.pdf,.txt,.md,.markdown'
 
-
 /** The message input. Enter sends, Shift+Enter adds a new line. */
 export function Composer({
   onSend,

@@ -58,9 +58,7 @@ class OllamaProvider(LLMProvider):
         self._transport = transport
 
     def _client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
-            base_url=self._base_url, timeout=self._timeout, transport=self._transport
-        )
+        return httpx.AsyncClient(base_url=self._base_url, timeout=self._timeout, transport=self._transport)
 
     async def list_models(self) -> list[ModelInfo]:
         try:
@@ -91,9 +89,7 @@ class OllamaProvider(LLMProvider):
             "stream": True,
         }
         if tools:
-            payload["tools"] = [
-                {"type": "function", "function": t.model_dump()} for t in tools
-            ]
+            payload["tools"] = [{"type": "function", "function": t.model_dump()} for t in tools]
         try:
             async with (
                 self._client() as client,

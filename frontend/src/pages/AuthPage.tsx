@@ -42,7 +42,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         {isRegister && (
           <label className="block space-y-1 text-sm">
             <span className="text-zinc-400">Name (optional)</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} className={inputClass} />
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={100}
+              className={inputClass}
+            />
           </label>
         )}
         <label className="block space-y-1 text-sm">

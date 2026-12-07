@@ -1,5 +1,6 @@
 """Unit tests for text extraction, chunking and the embedding clients."""
 
+import itertools
 import json
 
 import httpx
@@ -58,7 +59,7 @@ def test_neighbouring_chunks_overlap_on_word_boundaries() -> None:
     text = " ".join(f"w{i}" for i in range(200))
     chunks = chunk_pages([Page(text, None)], size=200, overlap=40)
 
-    for first, second in zip(chunks, chunks[1:], strict=False):
+    for first, second in itertools.pairwise(chunks):
         assert second.content.split()[0] in first.content.split()  # starts with a whole shared word
 
 

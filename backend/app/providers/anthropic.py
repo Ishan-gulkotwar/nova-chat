@@ -140,7 +140,9 @@ class AnthropicProvider(LLMProvider):
                         block = data.get("content_block", {})
                         if block.get("type") == "tool_use":
                             tool_blocks[data.get("index", 0)] = {
-                                "id": block["id"], "name": block["name"], "input": "",
+                                "id": block["id"],
+                                "name": block["name"],
+                                "input": "",
                             }
                     elif kind == "content_block_delta":
                         delta = data.get("delta", {})

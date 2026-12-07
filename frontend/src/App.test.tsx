@@ -58,7 +58,10 @@ describe('App', () => {
     expect(await screen.findByText('world')).toContainHTML('strong')
     const [id] = backend.conversations.keys()
     expect(screen.getByTestId('location')).toHaveTextContent(`/c/${id}`)
-    expect(await within(sidebar()).findByRole('link', { name: 'Hi there' })).toHaveAttribute('href', `/c/${id}`)
+    expect(await within(sidebar()).findByRole('link', { name: 'Hi there' })).toHaveAttribute(
+      'href',
+      `/c/${id}`,
+    )
     // The header shows the auto-generated title once the reply is done.
     expect(await screen.findByRole('heading', { name: 'Hi there' })).toBeInTheDocument()
     const streams = backend.requests.filter((r) => r.path.endsWith('/messages/stream'))
@@ -144,7 +147,9 @@ describe('App', () => {
     const user = userEvent.setup()
     renderApp('/')
     // Wait for the saved login to be checked and the sidebar to appear.
-    await within(await screen.findByRole('navigation', { name: 'Chats' })).findByRole('link', { name: 'Python tips' })
+    await within(await screen.findByRole('navigation', { name: 'Chats' })).findByRole('link', {
+      name: 'Python tips',
+    })
 
     await user.type(screen.getByLabelText('Search chats'), 'sourdough')
 
@@ -165,7 +170,9 @@ describe('App', () => {
     await user.type(screen.getByLabelText('Message'), 'Hello{Enter}')
 
     await screen.findByText('world')
-    expect(backend.requests.find((r) => r.method === 'POST' && r.path === '/api/conversations')?.body).toEqual({
+    expect(
+      backend.requests.find((r) => r.method === 'POST' && r.path === '/api/conversations')?.body,
+    ).toEqual({
       model: 'llama3.2:latest',
       provider: 'ollama',
       system_prompt: 'Answer like a pirate.',
@@ -199,7 +206,11 @@ describe('App', () => {
 
   it('warns about a provider that is down but keeps the others usable', async () => {
     backend.modelsResponse.errors = [
-      { provider: 'ollama', provider_name: 'Ollama', message: 'Could not connect to Ollama. Is Ollama running?' },
+      {
+        provider: 'ollama',
+        provider_name: 'Ollama',
+        message: 'Could not connect to Ollama. Is Ollama running?',
+      },
     ]
     renderApp('/')
 

@@ -63,12 +63,23 @@ export class FakeBackend {
   streamWarning: string | null = null
   /** When the request has use_tools, the answer "uses" these tools first (a web search by default). */
   toolPlan: { name: string; arguments: Record<string, unknown>; ok: boolean; summary: string }[] = [
-    { name: 'web_search', arguments: { query: 'nova launch date' }, ok: true, summary: 'Searched "nova launch date" · 1 results' },
+    {
+      name: 'web_search',
+      arguments: { query: 'nova launch date' },
+      ok: true,
+      summary: 'Searched "nova launch date" · 1 results',
+    },
   ]
   modelsResponse: ModelsResponse = {
     models: [
       { id: 'llama3.2:latest', name: 'llama3.2', provider: 'ollama', provider_name: 'Ollama', size_bytes: 1 },
-      { id: 'llama-3.3-70b', name: 'llama-3.3-70b', provider: 'groq1', provider_name: 'Groq', size_bytes: null },
+      {
+        id: 'llama-3.3-70b',
+        name: 'llama-3.3-70b',
+        provider: 'groq1',
+        provider_name: 'Groq',
+        size_bytes: null,
+      },
     ],
     errors: [],
   }
@@ -192,10 +203,12 @@ export class FakeBackend {
     // ---- Everything else needs a valid token ----
     const token = new Headers(init.headers).get('Authorization')?.replace('Bearer ', '')
     const caller = this.accounts.find((a) => a.token === token && a.is_active)
-    if (!caller) return Response.json({ detail: 'Your session has expired. Please log in again.' }, { status: 401 })
+    if (!caller)
+      return Response.json({ detail: 'Your session has expired. Please log in again.' }, { status: 401 })
 
     if (pathname === '/api/auth/me') return Response.json(this.publicUser(caller))
-    if (pathname === '/api/users' && method === 'GET') return Response.json(this.accounts.map((a) => this.publicUser(a)))
+    if (pathname === '/api/users' && method === 'GET')
+      return Response.json(this.accounts.map((a) => this.publicUser(a)))
     const userMatch = pathname.match(/^\/api\/users\/([^/]+)$/)
     if (userMatch && method === 'PATCH') {
       const account = this.accounts.find((a) => a.id === userMatch[1])!
@@ -251,13 +264,20 @@ export class FakeBackend {
     return new Response('not found', { status: 404 })
   }
 
-  private handleDocuments(chatId: string, docId: string | undefined, method: string, body: unknown): Response {
-    if (!this.conversations.has(chatId)) return Response.json({ detail: 'Conversation not found' }, { status: 404 })
+  private handleDocuments(
+    chatId: string,
+    docId: string | undefined,
+    method: string,
+    body: unknown,
+  ): Response {
+    if (!this.conversations.has(chatId))
+      return Response.json({ detail: 'Conversation not found' }, { status: 404 })
     const docs = this.documents.get(chatId) ?? []
     this.documents.set(chatId, docs)
     if (method === 'GET') {
       const snapshot = docs.map((d) => ({ ...d }))
-      for (const d of docs) if (d.status === 'processing') Object.assign(d, { status: 'ready', chunk_count: 4 })
+      for (const d of docs)
+        if (d.status === 'processing') Object.assign(d, { status: 'ready', chunk_count: 4 })
       return Response.json(snapshot)
     }
     if (method === 'POST') {
@@ -281,7 +301,10 @@ export class FakeBackend {
       return Response.json(doc, { status: 201 })
     }
     if (method === 'DELETE') {
-      this.documents.set(chatId, docs.filter((d) => d.id !== docId))
+      this.documents.set(
+        chatId,
+        docs.filter((d) => d.id !== docId),
+      )
       return new Response(null, { status: 204 })
     }
     return new Response('not found', { status: 404 })
@@ -330,7 +353,11 @@ export class FakeBackend {
     return new Response('not found', { status: 404 })
   }
 
-  private stream(conversation: ConversationDetail, request: Record<string, unknown>, signal?: AbortSignal): Response {
+  private stream(
+    conversation: ConversationDetail,
+    request: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Response {
     const plan = this.streamPlan
     const content = String(request.content)
     const readyDocs = (this.documents.get(conversation.id) ?? []).filter((d) => d.status === 'ready')
@@ -346,9 +373,7 @@ export class FakeBackend {
     let preamble =
       (this.streamWarning ? sse('warning', { message: this.streamWarning }) : '') +
       (sources.length ? sse('sources', { sources }) : '')
-    const toolCalls = request.use_tools
-      ? this.toolPlan.map((step, i) => ({ id: `tc${i}`, ...step }))
-      : []
+    const toolCalls = request.use_tools ? this.toolPlan.map((step, i) => ({ id: `tc${i}`, ...step })) : []
     for (const call of toolCalls) {
       preamble += sse('tool_call', { id: call.id, name: call.name, arguments: call.arguments })
       if (call.name === 'web_search' && call.ok) {

@@ -87,16 +87,14 @@ class FakeEmbedder(Embedder):
 
 
 async def _reset_postgres(url: str) -> None:
-    """Start every Postgres test from empty tables."""
-    from sqlmodel import SQLModel
+    """Start every Postgres test from an empty database; the app's migrations rebuild it."""
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import create_async_engine
 
-    import app.models  # noqa: F401
-    from app.db import create_engine, init_db
-
-    engine = create_engine(url)
+    engine = create_async_engine(url)
     async with engine.begin() as conn:
-        await conn.run_sync(SQLModel.metadata.drop_all)
-    await init_db(engine)
+        await conn.execute(text("DROP SCHEMA public CASCADE"))
+        await conn.execute(text("CREATE SCHEMA public"))
     await engine.dispose()
 
 
@@ -106,6 +104,7 @@ def app(tmp_path: Path) -> FastAPI:
     if TEST_DATABASE_URL:
         anyio.run(_reset_postgres, TEST_DATABASE_URL)
     settings = Settings(
+        _env_file=None,  # ignore backend/.env: tests must not depend on your real settings or keys
         environment="test",
         database_url=TEST_DATABASE_URL or f"sqlite+aiosqlite:///{tmp_path / 'test.db'}",
         secret_key="test-secret-key-that-is-long-enough-123",  # type: ignore[arg-type]

@@ -1,10 +1,10 @@
 """The tool-calling loop ("agent loop"), bounded so a model can't call tools forever.
 
-    round 1..N:  ask the model (with tool definitions)
-                 -> it streams text and/or requests tool calls
-                 -> if no tool calls: done
-                 -> run each tool, append the results to the conversation, go again
-    final round: the model is told the tool budget is used up and must answer
+round 1..N:  ask the model (with tool definitions)
+             -> it streams text and/or requests tool calls
+             -> if no tool calls: done
+             -> run each tool, append the results to the conversation, go again
+final round: the model is told the tool budget is used up and must answer
 """
 
 from collections.abc import AsyncIterator

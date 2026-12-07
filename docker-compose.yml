@@ -1,0 +1,67 @@
+# Nova Chat: the whole stack with one command.
+#
+#   docker compose up --build -d        then open http://localhost:8080
+#   docker compose logs -f backend      follow the backend logs
+#   docker compose down                 stop (your data stays in the "pgdata" volume)
+#
+# Settings come from backend/.env (API keys, SECRET_KEY...). The lines under
+# `environment:` override the ones that must differ inside Docker.
+#
+# Optional: run Ollama in a container too (instead of the one on your computer):
+#   set OLLAMA_BASE_URL=http://ollama:11434 in a .env file next to this one, then
+#   docker compose --profile ollama up --build -d
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: nova
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nova}
+      POSTGRES_DB: nova_chat
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nova -d nova_chat"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    # No published port: only the backend can reach the database.
+
+  backend:
+    build: ./backend
+    env_file:
+      - path: backend/.env
+        required: false
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql+asyncpg://nova:${POSTGRES_PASSWORD:-nova}@db:5432/nova_chat
+      # Ollama running on your computer (outside Docker) by default.
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      CORS_ORIGINS: '["http://localhost:8080"]'
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # needed on Linux; Docker Desktop has it built in
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama
+    profiles: ["ollama"]
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  ollama:

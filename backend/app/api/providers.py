@@ -39,6 +39,7 @@ from app.security import DecryptionError, Encryptor, mask_secret
 
 router = APIRouter(tags=["providers"])
 
+
 def get_encryptor(request: Request) -> Encryptor:
     encryptor: Encryptor = request.app.state.encryptor
     return encryptor

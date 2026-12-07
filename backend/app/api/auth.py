@@ -1,8 +1,8 @@
 """Sign up, log in, and "who am I?".
 
-    POST /api/auth/register   create an account (the first one becomes admin)
-    POST /api/auth/login      exchange email + password for an access token
-    GET  /api/auth/me         the logged-in user
+POST /api/auth/register   create an account (the first one becomes admin)
+POST /api/auth/login      exchange email + password for an access token
+GET  /api/auth/me         the logged-in user
 """
 
 from typing import Annotated

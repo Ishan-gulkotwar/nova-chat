@@ -10,7 +10,8 @@ const TOOL_LABELS: Record<string, { icon: string; running: string }> = {
 function describe(call: ToolActivity): string {
   const label = TOOL_LABELS[call.name]
   if (call.ok === undefined) {
-    const detail = call.arguments.query ?? call.arguments.url ?? call.arguments.expression ?? call.arguments.timezone
+    const detail =
+      call.arguments.query ?? call.arguments.url ?? call.arguments.expression ?? call.arguments.timezone
     return `${label?.running ?? `Using ${call.name}`}${detail ? `: ${String(detail)}` : ''}…`
   }
   return call.summary ?? call.name

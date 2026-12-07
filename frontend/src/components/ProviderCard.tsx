@@ -35,7 +35,9 @@ export function ProviderCard({ provider, onUpdate, onDelete }: ProviderCardProps
     >
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-medium">{provider.name}</h3>
-        <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-400">{kindLabel[provider.kind]}</span>
+        <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-400">
+          {kindLabel[provider.kind]}
+        </span>
         {!provider.enabled && <span className="text-xs text-zinc-500">Disabled</span>}
         <div className="ml-auto flex items-center gap-2">
           <button

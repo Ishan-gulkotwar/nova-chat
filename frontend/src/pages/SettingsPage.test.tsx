@@ -109,7 +109,9 @@ describe('Settings page', () => {
     expect(await within(provider).findByText('Disabled')).toBeInTheDocument()
 
     await user.click(within(provider).getByRole('button', { name: 'Delete OpenRouter' }))
-    await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: 'OpenRouter' })).not.toBeInTheDocument())
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('listitem', { name: 'OpenRouter' })).not.toBeInTheDocument(),
+    )
     expect(backend.providers.map((p) => p.id)).toEqual(['ollama'])
   })
 })

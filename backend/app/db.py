@@ -5,15 +5,20 @@ block the event loop. That matters here: one slow query must not stall every
 other user's streaming reply.
 """
 
+import asyncio
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Annotated, Any
 
+import anyio
+from alembic.config import Config
 from fastapi import Depends, Request
-from sqlalchemy import event, text
+from sqlalchemy import event, inspect
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
-from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
+
+from alembic import command
 
 SessionMaker = async_sessionmaker[AsyncSession]
 
@@ -40,18 +45,44 @@ def create_sessionmaker(engine: AsyncEngine) -> SessionMaker:
     return async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 
-async def init_db(engine: AsyncEngine) -> None:
-    """Create any missing tables.
+# Revision that matches the schema of databases created before Alembic was added.
+BASELINE_REVISION = "0001"
+ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
 
-    Good enough while the schema is evolving locally. Phase 8 replaces this with
-    Alembic migrations, which can also *change* existing tables safely.
+
+def _alembic_config(database_url: str) -> Config:
+    config = Config(str(ALEMBIC_INI))
+    # Escape % because Alembic's config file format treats it as interpolation.
+    config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
+    return config
+
+
+def migrate(database_url: str) -> None:
+    """Bring the database schema up to date. Safe to run on every startup.
+
+    A database created before migrations existed (tables, but no `alembic_version`)
+    is first "stamped" at the baseline revision: Alembic records that the baseline
+    is already applied instead of trying to create tables that already exist.
     """
-    import app.models  # noqa: F401  (registers the tables on SQLModel.metadata)
+    config = _alembic_config(database_url)
+    tables = asyncio.run(_table_names(database_url))
+    if "alembic_version" not in tables and "conversation" in tables:
+        command.stamp(config, BASELINE_REVISION)
+    command.upgrade(config, "head")
 
-    async with engine.begin() as conn:
-        if engine.dialect.name == "postgresql":
-            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-        await conn.run_sync(SQLModel.metadata.create_all)
+
+async def _table_names(database_url: str) -> set[str]:
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            return set(await connection.run_sync(lambda sync: inspect(sync).get_table_names()))
+    finally:
+        await engine.dispose()
+
+
+async def init_db(engine: AsyncEngine) -> None:
+    """Run migrations at startup (in a worker thread: Alembic drives its own event loop)."""
+    await anyio.to_thread.run_sync(migrate, engine.url.render_as_string(hide_password=False))
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:

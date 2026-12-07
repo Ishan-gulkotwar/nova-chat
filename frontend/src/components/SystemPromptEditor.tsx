@@ -30,7 +30,11 @@ export function SystemPromptEditor({ value, onSave, onClose, isSaving = false }:
           className="w-full resize-y rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-indigo-500"
         />
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm hover:bg-zinc-800">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg px-3 py-1.5 text-sm hover:bg-zinc-800"
+          >
             Cancel
           </button>
           <button

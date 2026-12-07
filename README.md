@@ -1,10 +1,12 @@
 # Nova Chat
 
+[![CI](https://github.com/Ishan-gulkotwar/nova-chat/actions/workflows/ci.yml/badge.svg)](https://github.com/Ishan-gulkotwar/nova-chat/actions/workflows/ci.yml)
+
 A self-hosted AI chat app: a ChatGPT-style interface for local models through
 [Ollama](https://ollama.com) and cloud models through OpenAI-compatible APIs (Groq, OpenAI,
 OpenRouter, ...) and Anthropic's Claude API.
 
-> **Status:** early development (Phase 7 of 9: tool calling).
+> **Status:** Phase 8 of 9 (production readiness: Docker, migrations, CI).
 
 ## Features (so far)
 
@@ -33,6 +35,10 @@ OpenRouter, ...) and Anthropic's Claude API.
   **current time** in any time zone, a **web page reader** hardened against SSRF (blocks private
   and internal addresses, re-checks every redirect and the connected IP), and **web search**
   via Tavily with numbered, linked citations. Each tool call is shown live in the chat and saved
+- **One-command deployment** with Docker Compose (nginx + FastAPI + PostgreSQL/pgvector, optional
+  Ollama container); database schema managed by **Alembic** migrations that run on startup
+- **CI** on every push (GitHub Actions): Ruff, ESLint, Prettier, type-checking, the full test suite
+  on both SQLite and PostgreSQL, a migrations-vs-models drift check, and a Docker build + health check
 
 ## Tech stack
 
@@ -41,14 +47,16 @@ OpenRouter, ...) and Anthropic's Claude API.
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS v4, TanStack Query, React Router, react-markdown |
 | Backend  | Python 3.11+, FastAPI, SQLModel (async SQLAlchemy), SQLite / PostgreSQL + pgvector, httpx, SSE, Fernet, Argon2, PyJWT, pypdf, numpy, BeautifulSoup |
 | Testing  | pytest (backend), Vitest + Testing Library (frontend)                |
-| Planned  | Alembic migrations, Docker Compose, GitHub Actions CI                |
+| Tooling  | Alembic, Docker Compose, nginx, GitHub Actions, Ruff, ESLint, Prettier |
 
 ## Project structure
 
 ```
 nova-chat/
-├── backend/    FastAPI app (app/), tests (tests/), pyproject.toml
-└── frontend/   React + Vite app (src/)
+├── .github/workflows/ci.yml   lint, test and build on every push
+├── docker-compose.yml         the whole stack: db, backend, frontend (+ optional ollama)
+├── backend/    FastAPI app (app/), migrations (alembic/), tests (tests/), Dockerfile
+└── frontend/   React + Vite app (src/), nginx config, Dockerfile
 ```
 
 ## Getting started (local development)
@@ -116,6 +124,44 @@ The backend suite can also run against PostgreSQL + pgvector:
 `TEST_DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/nova_test python -m pytest`
 (install the driver with `python -m pip install -e ".[dev,postgres]"`).
 
+### Lint and format
+
+```powershell
+cd backend;  ruff check . ; ruff format .
+cd frontend; npm run lint ; npm run format
+```
+
+### Database migrations (Alembic)
+
+Migrations run automatically when the backend starts. A database created before migrations
+existed is detected and adopted without losing data. After changing a model in `app/models.py`:
+
+```powershell
+cd backend
+python -m alembic revision --autogenerate -m "describe the change"   # then review the new file
+python -m alembic upgrade head
+```
+
+CI fails if the models and migrations ever drift apart (`alembic check`).
+
+## Run everything with Docker
+
+Needs [Docker Desktop](https://www.docker.com/products/docker-desktop/). Settings (including
+`SECRET_KEY`, which must be at least 32 random characters) come from `backend/.env`.
+
+```powershell
+docker compose up --build -d     # then open http://localhost:8080
+docker compose logs -f backend   # follow the logs
+docker compose down              # stop; data stays in the "pgdata" volume
+```
+
+| Service    | What it is                                                              |
+| ---------- | ----------------------------------------------------------------------- |
+| `frontend` | nginx serving the built React app, proxying `/api` (streaming-friendly) |
+| `backend`  | FastAPI + uvicorn as a non-root user; runs migrations at startup        |
+| `db`       | PostgreSQL 16 + pgvector, not exposed outside Docker                    |
+| `ollama`   | optional (`--profile ollama`); by default the Ollama on your computer is used |
+
 ## Roadmap
 
 - [x] Phase 1: Monorepo setup, FastAPI + React hello world
@@ -125,7 +171,7 @@ The backend suite can also run against PostgreSQL + pgvector:
 - [x] Phase 5: Authentication (JWT), per-user chats, admin role
 - [x] Phase 6: RAG: chat with your documents
 - [x] Phase 7: Tool calling (calculator, time, web reader, web search)
-- [ ] Phase 8: Docker Compose, migrations, linting, GitHub Actions CI
+- [x] Phase 8: Docker Compose, migrations, linting, GitHub Actions CI
 - [ ] Phase 9: Live demo deployment
 
 ## Credits

@@ -84,7 +84,7 @@ async def test_openai_bad_key_gives_clear_error() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={"error": {"message": "Invalid API Key"}})
 
-    with pytest.raises(ProviderError, match="rejected the API key.*Invalid API Key"):
+    with pytest.raises(ProviderError, match=r"rejected the API key.*Invalid API Key"):
         await openai(handler).list_models()
 
 

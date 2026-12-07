@@ -91,32 +91,36 @@ export function useChat(conversationId: string | undefined) {
       }
 
       try {
-        await streamMessage(conversationId, { content, use_tools: useTools, ...choice }, {
-          signal: controller.signal,
-          onSources: (sources) => {
-            markSaved()
-            reply = { ...reply, sources: [...(reply.sources ?? []), ...sources] }
-            show()
+        await streamMessage(
+          conversationId,
+          { content, use_tools: useTools, ...choice },
+          {
+            signal: controller.signal,
+            onSources: (sources) => {
+              markSaved()
+              reply = { ...reply, sources: [...(reply.sources ?? []), ...sources] }
+              show()
+            },
+            onToolCall: (call) => {
+              markSaved()
+              reply = { ...reply, toolCalls: [...(reply.toolCalls ?? []), call] }
+              show()
+            },
+            onToolResult: (result) => {
+              reply = {
+                ...reply,
+                toolCalls: (reply.toolCalls ?? []).map((c) => (c.id === result.id ? { ...c, ...result } : c)),
+              }
+              show()
+            },
+            onWarning: setWarning,
+            onToken: (token) => {
+              markSaved()
+              reply = { ...reply, content: reply.content + token }
+              show()
+            },
           },
-          onToolCall: (call) => {
-            markSaved()
-            reply = { ...reply, toolCalls: [...(reply.toolCalls ?? []), call] }
-            show()
-          },
-          onToolResult: (result) => {
-            reply = {
-              ...reply,
-              toolCalls: (reply.toolCalls ?? []).map((c) => (c.id === result.id ? { ...c, ...result } : c)),
-            }
-            show()
-          },
-          onWarning: setWarning,
-          onToken: (token) => {
-            markSaved()
-            reply = { ...reply, content: reply.content + token }
-            show()
-          },
-        })
+        )
         reply = { ...reply, status: 'done' }
         saved = true
       } catch (error) {

@@ -20,13 +20,15 @@ function MessageBubble({ message }: { message: UiMessage }) {
     <div className="space-y-2" data-testid="assistant-message">
       {message.toolCalls && message.toolCalls.length > 0 && <ToolActivityList calls={message.toolCalls} />}
       {message.content && <Markdown content={message.content} />}
-      {message.status === 'streaming' && !message.content && !message.toolCalls?.some((c) => c.ok === undefined) && (
-        <span className="inline-flex gap-1" aria-label="Assistant is thinking">
-          <span className="h-2 w-2 animate-bounce rounded-full bg-zinc-500 [animation-delay:-0.3s]" />
-          <span className="h-2 w-2 animate-bounce rounded-full bg-zinc-500 [animation-delay:-0.15s]" />
-          <span className="h-2 w-2 animate-bounce rounded-full bg-zinc-500" />
-        </span>
-      )}
+      {message.status === 'streaming' &&
+        !message.content &&
+        !message.toolCalls?.some((c) => c.ok === undefined) && (
+          <span className="inline-flex gap-1" aria-label="Assistant is thinking">
+            <span className="h-2 w-2 animate-bounce rounded-full bg-zinc-500 [animation-delay:-0.3s]" />
+            <span className="h-2 w-2 animate-bounce rounded-full bg-zinc-500 [animation-delay:-0.15s]" />
+            <span className="h-2 w-2 animate-bounce rounded-full bg-zinc-500" />
+          </span>
+        )}
       {message.sources && message.sources.length > 0 && <Sources sources={message.sources} />}
       {message.status === 'stopped' && <p className="text-xs text-zinc-500">Stopped</p>}
       {message.model && message.status !== 'streaming' && (
@@ -35,7 +37,10 @@ function MessageBubble({ message }: { message: UiMessage }) {
         </p>
       )}
       {message.status === 'error' && (
-        <p role="alert" className="rounded-lg border border-red-900 bg-red-950/50 px-3 py-2 text-sm text-red-300">
+        <p
+          role="alert"
+          className="rounded-lg border border-red-900 bg-red-950/50 px-3 py-2 text-sm text-red-300"
+        >
           {message.error}
         </p>
       )}

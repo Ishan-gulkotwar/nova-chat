@@ -93,7 +93,9 @@ describe('Chatting with documents', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Remove report.pdf' }))
 
-    await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: 'report.pdf' })).not.toBeInTheDocument())
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('listitem', { name: 'report.pdf' })).not.toBeInTheDocument(),
+    )
     expect(backend.documents.get(id)).toEqual([])
   })
 

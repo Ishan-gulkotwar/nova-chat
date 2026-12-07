@@ -1,7 +1,7 @@
 """User management (admins only).
 
-    GET   /api/users          all accounts
-    PATCH /api/users/{id}     change role or (de)activate
+GET   /api/users          all accounts
+PATCH /api/users/{id}     change role or (de)activate
 """
 
 from collections.abc import Sequence

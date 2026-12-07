@@ -140,9 +140,12 @@ def test_search_never_leaks_other_users_chats(client: TestClient, user_client: T
 
 def test_regular_users_cannot_manage_providers_or_users(user_client: TestClient) -> None:
     assert user_client.get("/api/providers").status_code == 403
-    assert user_client.post(
-        "/api/providers", json={"kind": "openai", "name": "X", "base_url": "https://x.test"}
-    ).status_code == 403
+    assert (
+        user_client.post(
+            "/api/providers", json={"kind": "openai", "name": "X", "base_url": "https://x.test"}
+        ).status_code
+        == 403
+    )
     assert user_client.get("/api/users").status_code == 403
 
 

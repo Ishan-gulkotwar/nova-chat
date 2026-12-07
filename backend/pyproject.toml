@@ -1,6 +1,6 @@
 [project]
 name = "nova-chat-backend"
-version = "0.7.0"
+version = "0.8.0"
 description = "FastAPI backend for Nova Chat, a self-hosted AI chat app"
 requires-python = ">=3.11"
 dependencies = [
@@ -21,6 +21,7 @@ dependencies = [
     "pgvector>=0.3",  # Postgres vector column type + similarity operators
     "beautifulsoup4>=4.12",  # extract readable text from web pages (web reader tool)
     "tzdata>=2024.1",  # time zone database (Windows doesn't ship one)
+    "alembic>=1.14",  # versioned database migrations
 ]
 
 [project.optional-dependencies]
@@ -30,6 +31,7 @@ postgres = [
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",  # lets tests be `async def`
+    "ruff>=0.8",  # linter + formatter
 ]
 
 [build-system]
@@ -48,3 +50,22 @@ filterwarnings = [
     # Starlette nudges toward a newer HTTP client for TestClient; httpx works fine.
     "ignore:Using `httpx` with `starlette.testclient`:UserWarning",
 ]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["alembic/versions"]  # generated migration files keep Alembic's layout
+
+[tool.ruff.lint]
+# E/W: pycodestyle, F: pyflakes, I: import order, B: likely bugs, UP: modern syntax,
+# SIM: simplifications, ASYNC: blocking calls inside async code, RUF: ruff's own checks.
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "ASYNC", "RUF"]
+ignore = [
+    "B008",    # FastAPI's Depends(...) in argument defaults is the intended style
+    "RUF001",  # we use typographic characters like "…" in user-facing strings
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]

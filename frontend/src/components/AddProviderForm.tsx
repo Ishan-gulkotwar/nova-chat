@@ -40,7 +40,11 @@ export function AddProviderForm({ onAdd, isSaving, error }: AddProviderFormProps
   const canSubmit = name.trim() && baseUrl.trim() && (!preset.keyRequired || apiKey.trim()) && !isSaving
 
   return (
-    <form onSubmit={submit} aria-label="Add provider" className="space-y-3 rounded-xl border border-zinc-800 p-4">
+    <form
+      onSubmit={submit}
+      aria-label="Add provider"
+      className="space-y-3 rounded-xl border border-zinc-800 p-4"
+    >
       <h3 className="font-medium">Add a provider</h3>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -56,7 +60,12 @@ export function AddProviderForm({ onAdd, isSaving, error }: AddProviderFormProps
         </label>
         <label className="space-y-1 text-sm">
           <span className="text-zinc-400">Display name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} className={inputClass} />
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={100}
+            className={inputClass}
+          />
         </label>
         <label className="space-y-1 text-sm sm:col-span-2">
           <span className="text-zinc-400">Base URL</span>
@@ -74,7 +83,12 @@ export function AddProviderForm({ onAdd, isSaving, error }: AddProviderFormProps
             {preset.keyUrl && (
               <>
                 {' · '}
-                <a href={preset.keyUrl} target="_blank" rel="noreferrer" className="text-indigo-400 hover:underline">
+                <a
+                  href={preset.keyUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-indigo-400 hover:underline"
+                >
                   get one
                 </a>
               </>

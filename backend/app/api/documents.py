@@ -1,8 +1,8 @@
 """Documents attached to a chat (RAG).
 
-    POST   /api/conversations/{id}/documents          upload (PDF, TXT, MD); processed in the background
-    GET    /api/conversations/{id}/documents          list with status (processing / ready / error)
-    DELETE /api/conversations/{id}/documents/{doc}    remove it and its chunks
+POST   /api/conversations/{id}/documents          upload (PDF, TXT, MD); processed in the background
+GET    /api/conversations/{id}/documents          list with status (processing / ready / error)
+DELETE /api/conversations/{id}/documents/{doc}    remove it and its chunks
 """
 
 from collections.abc import Sequence
@@ -22,9 +22,7 @@ from app.schemas import DocumentRead
 router = APIRouter(prefix="/conversations", tags=["documents"])
 
 
-@router.post(
-    "/{conversation_id}/documents", response_model=DocumentRead, status_code=status.HTTP_201_CREATED
-)
+@router.post("/{conversation_id}/documents", response_model=DocumentRead, status_code=status.HTTP_201_CREATED)
 async def upload_document(
     conversation_id: str,
     file: UploadFile,
@@ -69,9 +67,7 @@ async def upload_document(
 async def list_documents(conversation_id: str, session: SessionDep, user: CurrentUser) -> Sequence[Document]:
     await get_conversation_or_404(session, conversation_id, user)
     statement = (
-        select(Document)
-        .where(Document.conversation_id == conversation_id)
-        .order_by(col(Document.created_at))
+        select(Document).where(Document.conversation_id == conversation_id).order_by(col(Document.created_at))
     )
     return (await session.exec(statement)).all()
 

@@ -89,9 +89,7 @@ def test_upload_size_limit(app: FastAPI, client: TestClient, embedder: FakeEmbed
     assert response.status_code == 413
 
 
-def test_processing_errors_are_reported_on_the_document(
-    client: TestClient, embedder: FakeEmbedder
-) -> None:
+def test_processing_errors_are_reported_on_the_document(client: TestClient, embedder: FakeEmbedder) -> None:
     chat = new_chat(client)
     upload(client, chat, "scan.pdf", make_pdf([" "]))
     embedder.fail = True

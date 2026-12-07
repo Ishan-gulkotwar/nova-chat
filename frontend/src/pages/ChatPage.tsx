@@ -201,7 +201,9 @@ export function ChatPage() {
                 : 'Tools off: the model answers on its own'
             }
             className={`rounded-lg border px-3 py-1.5 text-sm ${
-              toolsEnabled ? 'border-indigo-500 bg-indigo-500/10 text-indigo-200' : 'border-zinc-700 text-zinc-400'
+              toolsEnabled
+                ? 'border-indigo-500 bg-indigo-500/10 text-indigo-200'
+                : 'border-zinc-700 text-zinc-400'
             } hover:bg-zinc-800`}
           >
             🔧 Tools
@@ -245,7 +247,9 @@ export function ChatPage() {
             </p>
           ))}
           {available.length === 0 && (
-            <p className="mt-1 text-amber-300">No models available. Start Ollama or add a provider in Settings.</p>
+            <p className="mt-1 text-amber-300">
+              No models available. Start Ollama or add a provider in Settings.
+            </p>
           )}
         </div>
       )}
