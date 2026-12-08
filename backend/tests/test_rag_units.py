@@ -6,8 +6,10 @@ import json
 import httpx
 import pytest
 
+from app.config import Settings
+from app.providers.base import ProviderError
 from app.rag.chunking import chunk_pages
-from app.rag.embeddings import OllamaEmbedder, OpenAICompatibleEmbedder
+from app.rag.embeddings import GeminiEmbedder, OllamaEmbedder, OpenAICompatibleEmbedder, build_embedder
 from app.rag.extract import ExtractionError, Page, extract_pages
 from tests.pdf import make_pdf
 
@@ -110,3 +112,69 @@ async def test_openai_embedder_returns_vectors_in_input_order() -> None:
         "https://api.test/v1", "text-embedding-3-small", "sk-test", transport=httpx.MockTransport(handler)
     )
     assert await embedder.embed_documents(["a", "b"]) == [[1.0], [2.0]]
+
+
+async def test_gemini_embedder_uses_the_native_api_with_task_prompts() -> None:
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == (
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2:batchEmbedContents"
+        )
+        assert request.headers["x-goog-api-key"] == "AQ.test-key"  # new-style keys, sent natively
+        body = json.loads(request.content)
+        seen.append(body)
+        return httpx.Response(
+            200, json={"embeddings": [{"values": [float(i)]} for i in range(len(body["requests"]))]}
+        )
+
+    embedder = GeminiEmbedder("gemini-embedding-2", "AQ.test-key", transport=httpx.MockTransport(handler))
+
+    assert await embedder.embed_documents(["alpha", "beta"]) == [[0.0], [1.0]]
+    assert await embedder.embed_query("what?") == [0.0]
+
+    documents, query = seen[0]["requests"], seen[1]["requests"][0]
+    assert documents[0] == {
+        "model": "models/gemini-embedding-2",
+        "content": {"parts": [{"text": "title: none | text: alpha"}]},
+        "outputDimensionality": 768,
+    }
+    assert query["content"]["parts"][0]["text"] == "task: search result | query: what?"
+    assert "taskType" not in query
+
+
+async def test_gemini_embedding_001_gets_task_types_instead_of_prompts() -> None:
+    bodies: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"embeddings": [{"values": [1.0]}]})
+
+    embedder = GeminiEmbedder("models/gemini-embedding-001", "k", transport=httpx.MockTransport(handler))
+    await embedder.embed_documents(["alpha"])
+    await embedder.embed_query("what?")
+
+    assert bodies[0]["requests"][0]["taskType"] == "RETRIEVAL_DOCUMENT"
+    assert bodies[0]["requests"][0]["content"]["parts"][0]["text"] == "alpha"
+    assert bodies[1]["requests"][0]["taskType"] == "RETRIEVAL_QUERY"
+
+
+async def test_gemini_errors_are_readable() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"code": 400, "message": "API key not valid."}})
+
+    embedder = GeminiEmbedder("gemini-embedding-2", "bad", transport=httpx.MockTransport(handler))
+    with pytest.raises(ProviderError, match="API key not valid"):
+        await embedder.embed_query("hello")
+
+
+def test_build_embedder_picks_gemini() -> None:
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        embedding_provider="gemini",
+        embedding_model="gemini-embedding-2",
+        embedding_api_key="AQ.k",  # type: ignore[arg-type]
+    )
+    embedder = build_embedder(settings)
+    assert isinstance(embedder, GeminiEmbedder)
+    assert embedder.model == "gemini-embedding-2"

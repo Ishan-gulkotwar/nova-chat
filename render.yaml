@@ -22,17 +22,15 @@ services:
       - key: CORS_ORIGINS
         sync: false # e.g. ["https://nova-chat.vercel.app"]
       # No Ollama in the cloud: chat models come from providers added in Settings (Groq),
-      # and documents are embedded by Gemini's OpenAI-compatible API.
+      # and documents are embedded by Google's Gemini API (free tier).
       - key: OLLAMA_ENABLED
         value: "false"
       - key: EMBEDDING_PROVIDER
-        value: openai
-      - key: EMBEDDING_BASE_URL
-        value: https://generativelanguage.googleapis.com/v1beta/openai
+        value: gemini
       - key: EMBEDDING_MODEL
-        value: gemini-embedding-001
+        value: gemini-embedding-2
       - key: EMBEDDING_API_KEY
-        sync: false
+        sync: false # Gemini API key from https://aistudio.google.com/apikey
       - key: TAVILY_API_KEY
         sync: false # optional: leave empty to turn web search off
       # Public demo safeguards. Registration starts closed: create your own (admin)

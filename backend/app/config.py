@@ -77,8 +77,9 @@ class Settings(BaseSettings):
     # --- Documents (RAG) -------------------------------------------------------
     # Embeddings turn text into vectors so similar meanings end up close together.
     # "ollama" runs locally (ollama pull nomic-embed-text); "openai" works with any
-    # OpenAI-compatible /embeddings endpoint (OpenAI, Together, LM Studio...).
-    embedding_provider: Literal["ollama", "openai"] = "ollama"
+    # OpenAI-compatible /embeddings endpoint (OpenAI, Together, LM Studio...);
+    # "gemini" uses Google's Gemini API (free tier; model gemini-embedding-2).
+    embedding_provider: Literal["ollama", "openai", "gemini"] = "ollama"
     embedding_model: str = "nomic-embed-text"
     embedding_base_url: str | None = None  # default: OLLAMA_BASE_URL for "ollama"
     embedding_api_key: SecretStr | None = None
