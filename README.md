@@ -2,6 +2,9 @@
 
 [![CI](https://github.com/Ishan-gulkotwar/nova-chat/actions/workflows/ci.yml/badge.svg)](https://github.com/Ishan-gulkotwar/nova-chat/actions/workflows/ci.yml)
 
+**Live demo: [nova-chat-sigma-ten.vercel.app](https://nova-chat-sigma-ten.vercel.app)**. The API runs on free hosting,
+so the first request after a quiet spell takes up to a minute while the server wakes up.
+
 A self-hosted AI chat app: a ChatGPT-style interface for local models through
 [Ollama](https://ollama.com) and cloud models through OpenAI-compatible APIs (Groq, OpenAI,
 OpenRouter, ...) and Anthropic's Claude API.
